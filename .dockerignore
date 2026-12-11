@@ -1,0 +1,8 @@
+.git
+.gitignore
+*.md
+.env*
+**/.env*
+build
+frontend/node_modules
+frontend/dist

@@ -1,0 +1,226 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  BriefcaseBusiness,
+  CalendarDays,
+  ChartNoAxesColumnIncreasing,
+  Columns3,
+  LayoutGrid,
+  Menu,
+  Moon,
+  Settings,
+  Sun,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ApplicationsPage } from "@/features/applications";
+import { InterviewList, Overview } from "@/features/overview";
+import { SettingsPage } from "@/features/settings";
+import { useApiHealth, type ApiHealth } from "@/lib/api-health";
+import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+
+const sections = [
+  { id: "overview", title: "Overview", icon: LayoutGrid },
+  { id: "applications", title: "Applications", icon: BriefcaseBusiness },
+  { id: "board", title: "Board", icon: Columns3 },
+  { id: "interviews", title: "Interviews", icon: CalendarDays },
+  { id: "analytics", title: "Analytics", icon: ChartNoAxesColumnIncreasing },
+  { id: "settings", title: "Settings", icon: Settings },
+] as const;
+
+type Section = (typeof sections)[number];
+
+function subscribeToSection(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+}
+
+function getSection() {
+  return sections.find(({ id }) => window.location.hash === `#/${id}`) ?? sections[0];
+}
+
+const apiLabels = {
+  checking: { label: "Checking API", color: "bg-rail-muted" },
+  online: { label: "API operational", color: "bg-rail-marker" },
+  unavailable: { label: "API unavailable", color: "bg-[#e2bd83]" },
+};
+
+function Navigation({ section, health, onNavigate }: {
+  section: Section;
+  health: ApiHealth;
+  onNavigate?: () => void;
+}) {
+  return (
+    <>
+      <nav aria-label="Workspace" className="flex-1 px-4 pt-6">
+        <ul className="space-y-1">
+          {sections.map(({ id, title, icon: Icon }) => (
+            <li key={id}>
+              <a
+                href={`#/${id}`}
+                aria-current={id === section.id ? "page" : undefined}
+                className="flex min-h-10 items-center gap-3 border-l-2 border-transparent px-3 text-[15px] font-medium text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-marker aria-[current=page]:border-rail-marker aria-[current=page]:bg-rail-hover aria-[current=page]:text-rail-foreground"
+                onClick={onNavigate}
+              >
+                <Icon className="size-4 shrink-0" strokeWidth={1.65} aria-hidden="true" />
+                {title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="border-t border-rail-line px-6 py-4">
+        <a
+          href="#/settings"
+          className="flex min-h-8 w-fit items-center gap-2.5 text-[13px] font-medium text-rail-muted hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-rail-marker"
+          onClick={onNavigate}
+        >
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0", apiLabels[health].color)} />
+          <span>{apiLabels[health].label}</span>
+        </a>
+      </div>
+    </>
+  );
+}
+
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <a
+      href="#/overview"
+      className="flex w-fit items-center gap-2.5 text-xl leading-none font-semibold tracking-[-0.025em] text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rail-marker"
+      onClick={onNavigate}
+    >
+      <img src="/favicon.png" width="24" height="24" alt="" />
+      CareerTrack
+    </a>
+  );
+}
+
+function MobileNavigation({ section, health }: { section: Section; health: ApiHealth }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) setOpen(false);
+    }
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
+  function closeMenu() {
+    setOpen(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="icon" variant="ghost" aria-label="Open navigation" className="-ml-2 text-rail-foreground hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-rail-marker">
+          <Menu aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        placement="left"
+        className="border-rail-line bg-rail text-rail-foreground"
+        closeClassName="text-rail-muted hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-rail-marker"
+      >
+        <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
+        <DialogDescription className="sr-only">Choose a CareerTrack section.</DialogDescription>
+        <div className="flex h-17 shrink-0 items-center border-b border-rail-line px-6">
+          <Brand onNavigate={closeMenu} />
+        </div>
+        <Navigation section={section} health={health} onNavigate={closeMenu} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function App() {
+  const section = useSyncExternalStore(subscribeToSection, getSection);
+  const health = useApiHealth();
+  const { preference, isDark, setTheme } = useTheme();
+  const main = useRef<HTMLElement>(null);
+  const previousSection = useRef(section.id);
+
+  useEffect(() => {
+    document.title = `${section.title} · CareerTrack`;
+    if (previousSection.current !== section.id) {
+      window.scrollTo(0, 0);
+      main.current?.focus({ preventScroll: true });
+      previousSection.current = section.id;
+    }
+  }, [section]);
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+      <a
+        href="#workspace-content"
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:p-3"
+      >
+        Skip to content
+      </a>
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-rail lg:flex">
+        <div className="flex h-23 shrink-0 items-center px-6">
+          <Brand />
+        </div>
+        <Navigation section={section} health={health} />
+      </aside>
+
+      <div className="min-w-0">
+        <header className="flex h-15 items-center bg-rail px-4 text-rail-foreground sm:px-8 lg:hidden">
+          <MobileNavigation section={section} health={health} />
+          <Brand />
+        </header>
+
+        <main
+          id="workspace-content"
+          ref={main}
+          tabIndex={-1}
+          aria-labelledby="page-title"
+          className="mx-auto max-w-[83rem] px-4 pt-7 pb-14 focus:outline-none sm:px-8 sm:pt-10 xl:px-12 xl:pt-12"
+        >
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 sm:mb-8">
+            <h1 id="page-title" className="font-display text-[2.15rem] leading-none font-medium tracking-[-0.045em] sm:text-[2.875rem]">
+              {section.title}
+            </h1>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="text-[13px] text-muted-foreground">Demo data</span>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8 rounded-sm"
+                aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+                onClick={() => setTheme(isDark ? "light" : "dark")}
+              >
+                {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+              </Button>
+            </div>
+          </div>
+
+          {section.id === "overview" && <Overview />}
+          {section.id === "applications" && <ApplicationsPage />}
+          {section.id === "board" && (
+            <EmptyState title="No stages yet" description="The application board is still a preview." />
+          )}
+          {section.id === "interviews" && (
+            <section aria-label="Demo interview schedule" className="max-w-xl">
+              <InterviewList />
+            </section>
+          )}
+          {section.id === "analytics" && (
+            <EmptyState title="No reports yet" description="Analytics is still a preview." />
+          )}
+          {section.id === "settings" && <SettingsPage preference={preference} setTheme={setTheme} health={health} />}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default App;

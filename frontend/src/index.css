@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2") format("woff2");
+}
+
+@theme {
+  --font-sans: "Source Sans 3", system-ui, sans-serif;
+  --font-display: "Source Serif 4", Georgia, serif;
+  --color-background: light-dark(#f8f7f2, #202420);
+  --color-surface: light-dark(#fffef9, #292e28);
+  --color-foreground: light-dark(#232a23, #efefe6);
+  --color-muted: light-dark(#eeeee6, #343c33);
+  --color-muted-foreground: light-dark(#586254, #b7bfb0);
+  --color-border: light-dark(#d7dbcf, #465044);
+  --color-primary: light-dark(#2e5846, #b8d5b6);
+  --color-primary-hover: light-dark(#204434, #c7e1c4);
+  --color-primary-foreground: light-dark(#fffef9, #202c20);
+  --color-accent: light-dark(#e5ece1, #354739);
+  --color-accent-foreground: light-dark(#2e5846, #c1dabb);
+  --color-secondary: var(--color-muted);
+  --color-secondary-foreground: var(--color-foreground);
+  --color-ring: light-dark(#426c57, #a8c5a5);
+  --color-positive: light-dark(#2e674a, #b1d6b4);
+  --color-warning: light-dark(#79541f, #dec190);
+  --color-destructive: light-dark(#a23c43, #b74552);
+  --color-overlay: #131d16a3;
+  --color-rail: #202e26;
+  --color-rail-foreground: #edf0e5;
+  --color-rail-muted: #becabe;
+  --color-rail-line: #415349;
+  --color-rail-hover: #2d4034;
+  --color-rail-marker: #b6c9a5;
+
+  --animate-in-fade: fade-in 150ms ease-out;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+:root {
+  color-scheme: light dark;
+  color: var(--color-foreground);
+  background-color: var(--color-background);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
