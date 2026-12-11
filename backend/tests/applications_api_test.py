@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import unittest
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 
@@ -92,6 +92,135 @@ class ApplicationApiTest(unittest.TestCase):
         self.request("DELETE", resource, 404, cookie=owner)
         rows, _ = self.request("GET", collection, 200, cookie=owner)
         self.assertEqual(rows, [])
+
+
+    def test_application_details_and_activity_ownership(self):
+        owner, other = self.register(), self.register()
+        payload = {"company_name": "Fieldwork Studio", "role_title": "Designer", "status": "saved"}
+        first, _ = self.request("POST", "/api/applications", 201, cookie=owner, data=payload)
+        second, _ = self.request("POST", "/api/applications", 201, cookie=owner, data=payload)
+        application = f"/api/applications/{first['id']}"
+        second_application = f"/api/applications/{second['id']}"
+        details = {
+            "job_description": "Design accessible tools.\nWork with a small product team.",
+            "recruiter_name": "Robin Hale",
+            "recruiter_email": "recruiter@example.test",
+        }
+        interview = {
+            "title": "Portfolio review",
+            "starts_at": "2027-01-15T11:00:00Z",
+            "ends_at": "2027-01-15T11:45:00Z",
+            "location": "Video call",
+        }
+        try:
+            self.request("PUT", application + "/details", 404, cookie=other, data=details)
+            self.request("PUT", application + "/details", 403, cookie=owner, data=details, csrf=False)
+            self.request("PUT", application + "/details", 400, cookie=owner,
+                         data={**details, "recruiter_email": "invalid"})
+            self.request("PUT", application + "/details", 204, cookie=owner, data=details)
+            self.request("PUT", application + "/status", 404, cookie=other, data={"status": "interview"})
+            self.request("PUT", application + "/status", 204, cookie=owner, data={"status": "interview"})
+            follow_up = {"follow_up_on": "2027-01-16"}
+            self.request("PUT", application + "/follow-up", 404, cookie=other, data=follow_up)
+            self.request("PUT", application + "/follow-up", 204, cookie=owner, data=follow_up)
+
+            self.request("POST", application + "/notes", 404, cookie=other, data={"body": "Foreign note"})
+            self.request("POST", application + "/notes", 400, cookie=owner, data={"body": " "})
+            note, _ = self.request("POST", application + "/notes", 201, cookie=owner, data={"body": "First note"})
+            note_url = f"{application}/notes/{note['id']}"
+            self.request("PUT", note_url, 404, cookie=other, data={"body": "Foreign edit"})
+            self.request("PUT", f"{second_application}/notes/{note['id']}", 404,
+                         cookie=owner, data={"body": "Wrong application"})
+            self.request("DELETE", note_url, 404, cookie=other)
+
+            before, _ = self.request("GET", application, 200, cookie=owner)
+            original = before["note_entries"][0]
+            self.assertIsNone(original["updated_at"])
+            self.request("PUT", note_url, 204, cookie=owner, data={"body": "Edited note"})
+
+            self.request("POST", application + "/interviews", 404, cookie=other, data=interview)
+            self.request("POST", application + "/interviews", 400, cookie=owner,
+                         data={**interview, "ends_at": interview["starts_at"]})
+            scheduled, _ = self.request("POST", application + "/interviews", 201, cookie=owner, data=interview)
+            self.request("GET", application, 404, cookie=other)
+            after, _ = self.request("GET", application, 200, cookie=owner)
+            self.assertEqual({key: after[key] for key in details}, details)
+            self.assertEqual(after["status"], "interview")
+            self.assertEqual(after["follow_up_on"], follow_up["follow_up_on"])
+            edited = after["note_entries"][0]
+            self.assertEqual(edited["body"], "Edited note")
+            self.assertEqual(edited["created_at"], original["created_at"])
+            self.assertIsNotNone(edited["updated_at"])
+            self.assertEqual(after["interviews"][0]["id"], scheduled["id"])
+
+            schedule, _ = self.request("GET", "/api/interviews", 200, cookie=owner)
+            self.assertEqual([entry["application_id"] for entry in schedule], [first["id"]])
+            foreign_schedule, _ = self.request("GET", "/api/interviews", 200, cookie=other)
+            self.assertEqual(foreign_schedule, [])
+            self.request("DELETE", note_url, 204, cookie=owner)
+            self.request("PUT", application + "/follow-up", 204, cookie=owner, data={"follow_up_on": None})
+            final, _ = self.request("GET", application, 200, cookie=owner)
+            self.assertEqual(final["note_entries"], [])
+            self.assertIsNone(final["follow_up_on"])
+        finally:
+            self.request("DELETE", application, 204, cookie=owner)
+            self.request("DELETE", second_application, 204, cookie=owner)
+        schedule, _ = self.request("GET", "/api/interviews", 200, cookie=owner)
+        self.assertEqual(schedule, [])
+
+
+    def test_private_documents_are_independent_and_replaceable(self):
+        owner, other = self.register(), self.register()
+        application, _ = self.request("POST", "/api/applications", 201, cookie=owner, data={
+            "company_name": "Document Test", "role_title": "Designer", "status": "saved",
+        })
+        app_path = f"/api/applications/{application['id']}"
+        original = b"%PDF-1.7\nOriginal\x00\xff"
+        replacement = b"%PDF-1.7\nReplacement"
+        filename = "Résumé (final).pdf"
+
+        def document(method, kind, status, cookie, payload=None, csrf=True):
+            connection = http.client.HTTPConnection(self.origin.hostname, self.origin.port, timeout=10)
+            headers = {"Cookie": cookie, "Origin": self.origin.geturl()}
+            if csrf:
+                headers["X-CareerTrack-CSRF"] = "1"
+            if payload is not None:
+                headers["Content-Type"] = "application/octet-stream"
+                headers["X-CareerTrack-Filename"] = quote(filename)
+            try:
+                connection.request(method, f"{app_path}/documents/{kind}", payload, headers)
+                response = connection.getresponse()
+                body = response.read()
+                self.assertEqual(response.status, status, (method, kind, body[:200]))
+                return body, response.headers
+            finally:
+                connection.close()
+
+        try:
+            document("GET", "resume", 404, owner)
+            document("PUT", "resume", 400, owner, b"Not a PDF")
+            document("PUT", "resume", 403, owner, original, csrf=False)
+            document("PUT", "resume", 404, other, original)
+            uploaded, _ = document("PUT", "resume", 200, owner, original)
+            self.assertEqual(json.loads(uploaded)["filename"], filename)
+            body, headers = document("GET", "resume", 200, owner)
+            self.assertEqual(body, original)
+            self.assertIn("attachment;", headers["Content-Disposition"])
+            self.assertIn("UTF-8''" + quote(filename), headers["Content-Disposition"])
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            document("GET", "resume", 404, other)
+            document("DELETE", "resume", 404, other)
+            document("PUT", "cover-letter", 200, owner, original)
+            document("PUT", "resume", 200, owner, replacement)
+            self.assertEqual(document("GET", "resume", 200, owner)[0], replacement)
+            self.assertEqual(document("GET", "cover-letter", 200, owner)[0], original)
+            details, _ = self.request("GET", app_path, 200, cookie=owner)
+            self.assertEqual(details["documents"]["resume"]["size"], len(replacement))
+            document("DELETE", "resume", 204, owner)
+            document("GET", "resume", 404, owner)
+        finally:
+            self.request("DELETE", app_path, 204, cookie=owner)
+        document("GET", "cover-letter", 404, owner)
 
 
 if __name__ == "__main__":

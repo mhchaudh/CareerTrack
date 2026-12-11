@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BriefcaseBusiness,
   CalendarDays,
@@ -17,8 +17,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ApplicationsPage, type ApplicationActions } from "@/features/applications";
 import { InterviewList, Overview } from "@/features/overview";
 import { SettingsPage } from "@/features/settings";
-import { demoApplications } from "@/features/sample-data";
-import { applicationRequest, type Application } from "@/features/application-data";
+import { ApplicationDetailPage } from "@/features/application-detail";
+import { demoApplications, demoActivities } from "@/features/sample-data";
+import { applicationRequest, blankActivity, type Application, type ApplicationActivity } from "@/features/application-data";
 import { AuthPage } from "@/features/auth";
 import { authRequest, useSession } from "@/lib/session";
 import { useApiHealth, type ApiHealth } from "@/lib/api-health";
@@ -35,15 +36,6 @@ const sections = [
 ] as const;
 
 type Section = (typeof sections)[number];
-
-function subscribeToSection(notify: () => void) {
-  window.addEventListener("hashchange", notify);
-  return () => window.removeEventListener("hashchange", notify);
-}
-
-function getSection() {
-  return sections.find(({ id }) => window.location.hash.replace(/^#\/demo(?=\/|$)/, "#") === `#/${id}`) ?? sections[0];
-}
 
 const apiLabels = {
   checking: { label: "Checking API", color: "bg-rail-muted" },
@@ -142,11 +134,24 @@ function MobileNavigation({ section, health, base }: { section: Section; health:
   );
 }
 
-function Workspace({ demo = false }: { demo?: boolean }) {
+function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   const base = demo ? "#/demo" : "#";
   const [applications, setApplications] = useState<Application[]>(demo ? demoApplications : []);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(demo ? "ready" : "loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [activities, setActivities] = useState(demoActivities);
+  const [, sectionId, detailId] = hash.slice(base.length).split("/");
+  const section = sections.find(({ id }) => id === sectionId) ?? sections[0];
+  const selected = detailId && applications.find(({ id }) => id === detailId);
+  const demoSchedule = demo ? applications.flatMap((application) =>
+    (activities[application.id]?.interviews ?? []).map((interview) => ({
+      ...interview, application_id: application.id, company_name: application.company_name,
+    }))).sort((left, right) => Date.parse(left.starts_at) - Date.parse(right.starts_at)) : undefined;
+  const pageTitle = section.id === "applications" && detailId ? "Application details" : section.title;
+
+  function updateDemoActivity(id: string, update: (current: ApplicationActivity) => ApplicationActivity) {
+    setActivities((current) => ({ ...current, [id]: update(current[id] ?? blankActivity) }));
+  }
 
   useEffect(() => {
     if (demo) return;
@@ -171,26 +176,29 @@ function Workspace({ demo = false }: { demo?: boolean }) {
       const created = demo ? { id: crypto.randomUUID() } : await applicationRequest<{ id: string }>("POST", { input });
       setApplications((rows) => [{ ...input, id: created.id, created_at: new Date().toISOString() }, ...rows]);
     },
+    async patch(id, resource, changes) {
+      if (!demo) await applicationRequest<void>("PUT", { id, resource, input: changes });
+      setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes } : row));
+    },
     async remove(id) {
       if (!demo) await applicationRequest<void>("DELETE", { id });
       setApplications((rows) => rows.filter((row) => row.id !== id));
     },
   };
   const [logoutError, setLogoutError] = useState(false);
-  const section = useSyncExternalStore(subscribeToSection, getSection);
   const health = useApiHealth();
   const { preference, isDark, setTheme } = useTheme();
   const main = useRef<HTMLElement>(null);
-  const previousSection = useRef(section.id);
+  const previousSection = useRef(hash);
 
   useEffect(() => {
-    document.title = `${section.title} · CareerTrack`;
-    if (previousSection.current !== section.id) {
+    document.title = `${pageTitle} · CareerTrack`;
+    if (previousSection.current !== hash) {
       window.scrollTo(0, 0);
       main.current?.focus({ preventScroll: true });
-      previousSection.current = section.id;
+      previousSection.current = hash;
     }
-  }, [section]);
+  }, [hash, pageTitle]);
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)]">
@@ -226,7 +234,7 @@ function Workspace({ demo = false }: { demo?: boolean }) {
         >
           <div className="mb-5 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 sm:mb-8">
             <h1 id="page-title" className="font-display text-[2.15rem] leading-none font-medium tracking-[-0.045em] sm:text-[2.875rem]">
-              {section.title}
+              {pageTitle}
             </h1>
             <div className="flex items-center gap-2 sm:gap-3">
               {demo && <span className="text-[13px] text-muted-foreground">Demo · Changes reset on refresh</span>}
@@ -268,15 +276,24 @@ function Workspace({ demo = false }: { demo?: boolean }) {
               }}>Retry</Button>
             </div>}
           {loadState === "ready" && section.id === "overview" &&
-            <Overview base={base} applications={applications} demo={demo} actions={actions} />}
-          {loadState === "ready" && section.id === "applications" &&
-            <ApplicationsPage applications={applications} actions={actions} />}
+            <Overview base={base} applications={applications} demoSchedule={demoSchedule} />}
+          {loadState === "ready" && section.id === "applications" && (
+            detailId ? (selected ?
+              <ApplicationDetailPage key={selected.id} application={selected} base={base} actions={actions}
+                demoActivity={demo ? activities[selected.id] ?? blankActivity : undefined}
+                updateDemoActivity={updateDemoActivity} /> :
+              <div className="space-y-4">
+                <EmptyState title="Application not found" description="It may have been deleted or belong to another account." />
+                <Button variant="secondary" asChild><a href={`${base}/applications`}>Back to applications</a></Button>
+              </div>) :
+              <ApplicationsPage applications={applications} actions={actions} base={base} />
+          )}
           {section.id === "board" && (
             <EmptyState title="No stages yet" description="The application board is still a preview." />
           )}
           {section.id === "interviews" && (
             <section aria-label="Interview schedule" className="max-w-xl">
-              <InterviewList demo={demo} />
+              <InterviewList base={base} demoSchedule={demoSchedule} />
             </section>
           )}
           {section.id === "analytics" && (
@@ -291,7 +308,7 @@ function Workspace({ demo = false }: { demo?: boolean }) {
 
 function AccountWorkspace({ hash }: { hash: string }) {
   const { session, unavailable, retry } = useSession();
-  if (session?.user) return <Workspace key={session.user.email} />;
+  if (session?.user) return <Workspace hash={hash} key={session.user.email} />;
   return <AuthPage key={hash} registrationEnabled={session?.registrationEnabled ?? false}
     unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
 }
@@ -303,7 +320,7 @@ function App() {
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  return /^#\/demo(?:\/|$)/.test(hash) ? <Workspace demo /> : <AccountWorkspace hash={hash} />;
+  return /^#\/demo(?:\/|$)/.test(hash) ? <Workspace hash={hash} demo /> : <AccountWorkspace hash={hash} />;
 }
 
 export default App;

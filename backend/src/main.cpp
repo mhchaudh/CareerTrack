@@ -72,7 +72,7 @@ int main()
         },
         {drogon::Get});
 
-    app.setClientMaxBodySize(64 * 1024)
+    app.setClientMaxBodySize(2 * 1024 * 1024)
         .setDocumentRoot("./public")
         .setHomePage("index.html")
         .setFileTypes({"html", "css", "js", "woff2", "png", "txt"})

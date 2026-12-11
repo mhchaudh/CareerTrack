@@ -107,7 +107,23 @@ drogon::Task<drogon::orm::Result> Repository::findApplication(
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        "SELECT * FROM careertrack.job_applications WHERE user_id = $1::uuid AND id = $2::uuid",
+        R"(SELECT a.*,
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body,
+                          'created_at', n.created_at, 'updated_at', n.updated_at) ORDER BY n.created_at DESC, n.id)
+                      FROM careertrack.application_notes n WHERE n.application_id = a.id
+                  ), '[]') AS note_entries,
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('id', i.id, 'title', i.title, 'starts_at', i.starts_at,
+                          'ends_at', i.ends_at, 'location', i.location) ORDER BY i.starts_at, i.id)
+                      FROM careertrack.interviews i WHERE i.application_id = a.id
+                  ), '[]') AS interviews,
+                  COALESCE((
+                      SELECT jsonb_object_agg(d.kind, jsonb_build_object('filename', d.filename,
+                          'size', octet_length(d.content), 'uploaded_at', d.uploaded_at))
+                      FROM careertrack.application_documents d WHERE d.application_id = a.id
+                  ), '{}') AS documents
+           FROM careertrack.job_applications a WHERE a.user_id = $1::uuid AND a.id = $2::uuid)",
         userId, applicationId);
 }
 
@@ -125,14 +141,15 @@ drogon::Task<drogon::orm::Result> Repository::listStatusHistory(
 }
 
 drogon::Task<drogon::orm::Result> Repository::listInterviews(
-    std::string userId, std::string applicationId) const
+    std::string userId, std::optional<std::string> applicationId) const
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        R"(SELECT i.id, i.title, i.starts_at, i.ends_at, i.location
+        R"(SELECT i.id, i.title, to_jsonb(i.starts_at) #>> '{}' AS starts_at,
+                  to_jsonb(i.ends_at) #>> '{}' AS ends_at, i.location, a.id AS application_id, a.company_name
            FROM careertrack.interviews i
            JOIN careertrack.job_applications a ON a.id = i.application_id
-           WHERE a.user_id = $1::uuid AND a.id = $2::uuid
+           WHERE a.user_id = $1::uuid AND ($2::uuid IS NULL OR a.id = $2::uuid)
            ORDER BY i.starts_at, i.id)",
         userId, applicationId);
 }
@@ -195,6 +212,101 @@ drogon::Task<bool> Repository::deleteApplication(std::string userId, std::string
     const auto rows = co_await transaction->execSqlCoro(
         "DELETE FROM careertrack.job_applications WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id",
         userId, applicationId);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<drogon::orm::Result> Repository::findDocument(
+    std::string userId, std::string applicationId, std::string kind) const
+{
+    auto transaction = co_await transactionFor(userId);
+    co_return co_await transaction->execSqlCoro(
+        R"(SELECT d.filename, d.extension, translate(encode(d.content, 'base64'), chr(10), '') AS encoded
+           FROM careertrack.application_documents d
+           JOIN careertrack.job_applications a ON a.id = d.application_id
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND d.kind = $3)",
+        userId, applicationId, kind);
+}
+
+drogon::Task<drogon::orm::Result> Repository::saveDocument(
+    std::string userId, std::string applicationId, std::string kind,
+    std::string filename, std::string extension, std::vector<char> content) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(INSERT INTO careertrack.application_documents (application_id, kind, filename, extension, content)
+           SELECT id, $3, $4, $5, $6::bytea FROM careertrack.job_applications
+           WHERE user_id = $1::uuid AND id = $2::uuid
+           ON CONFLICT (application_id, kind) DO UPDATE
+               SET filename = excluded.filename, extension = excluded.extension,
+                   content = excluded.content, uploaded_at = clock_timestamp()
+           RETURNING filename, octet_length(content) AS size, to_jsonb(uploaded_at) #>> '{}' AS uploaded_at)",
+        userId, applicationId, kind, filename, extension, content);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return rows;
+}
+
+drogon::Task<bool> Repository::deleteDocument(
+    std::string userId, std::string applicationId, std::string kind) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(DELETE FROM careertrack.application_documents d USING careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND d.application_id = a.id AND d.kind = $3
+           RETURNING d.application_id)",
+        userId, applicationId, kind);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::updateDetails(
+    std::string userId, std::string applicationId, ApplicationDetails details) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.job_applications SET
+               job_description = $3, recruiter_name = $4, recruiter_email = $5
+           WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id)",
+        userId, applicationId, details.jobDescription, details.recruiterName, details.recruiterEmail);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::updateFollowUp(
+    std::string userId, std::string applicationId, std::optional<std::string> date) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.job_applications SET follow_up_on = $3::date
+           WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id)",
+        userId, applicationId, date);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::updateNote(
+    std::string userId, std::string applicationId, std::string noteId, std::string body) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.application_notes n SET body = $4, updated_at = clock_timestamp()
+           FROM careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND n.application_id = a.id
+             AND n.id = $3::uuid RETURNING n.id)",
+        userId, applicationId, noteId, body);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::deleteNote(
+    std::string userId, std::string applicationId, std::string noteId) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(DELETE FROM careertrack.application_notes n USING careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND n.application_id = a.id
+             AND n.id = $3::uuid RETURNING n.id)",
+        userId, applicationId, noteId);
     co_await CommitAwaiter(std::move(transaction));
     co_return !rows.empty();
 }

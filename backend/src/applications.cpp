@@ -3,12 +3,15 @@
 #include "repository.h"
 
 #include <drogon/drogon.h>
+#include <drogon/utils/Utilities.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cctype>
 #include <cstdlib>
 #include <regex>
+#include <span>
 #include <stdexcept>
 
 namespace careertrack
@@ -82,9 +85,56 @@ std::optional<std::string> readSalary(const Json::Value& body, const char* field
     return amount;
 }
 
-NewApplication readApplication(const Json::Value& body)
+std::string readStatus(const Json::Value& body)
 {
     constexpr std::array statuses{"saved", "applied", "screening", "interview", "offer", "rejected", "withdrawn"};
+    const auto status = readText(body, "status", 12).value_or("");
+    if (std::ranges::find(statuses, status) == statuses.end())
+        throw std::invalid_argument("Choose an application status.");
+    return status;
+}
+
+ApplicationDetails readDetails(const Json::Value& body)
+{
+    ApplicationDetails details{
+        readText(body, "job_description", 30000), readText(body, "recruiter_name", 200),
+        readText(body, "recruiter_email", 254)
+    };
+    static const std::regex email(R"([^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+)");
+    if (details.recruiterEmail && !std::regex_match(*details.recruiterEmail, email))
+        throw std::invalid_argument("Enter a valid recruiter email.");
+    return details;
+}
+
+std::optional<std::string> readTimestamp(const Json::Value& body, const char* name)
+{
+    const auto value = readText(body, name, 20);
+    if (!value)
+        return std::nullopt;
+    static const std::regex format(R"([0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z)");
+    if (!std::regex_match(*value, format))
+        throw std::invalid_argument("Enter a valid interview date and time.");
+    Json::Value day;
+    day["date"] = value->substr(0, 10);
+    readDate(day, "date");
+    return value;
+}
+
+NewInterview readInterview(const Json::Value& body)
+{
+    NewInterview interview{
+        readText(body, "title", 160).value_or(""), readTimestamp(body, "starts_at").value_or(""),
+        readTimestamp(body, "ends_at"), readText(body, "location", 300)
+    };
+    if (interview.title.empty() || interview.startsAt.empty())
+        throw std::invalid_argument("Enter an interview title and start time.");
+    if (interview.endsAt && *interview.endsAt <= interview.startsAt)
+        throw std::invalid_argument("The interview must end after it starts.");
+    return interview;
+}
+
+NewApplication readApplication(const Json::Value& body)
+{
     constexpr std::array employmentTypes{"full-time", "part-time", "contract", "temporary", "internship", "other"};
     static const std::regex currencyPattern("[A-Z]{3}");
     static const std::regex urlPattern(R"(https?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?([/?#][^[:space:]\\]*)?)",
@@ -94,9 +144,7 @@ NewApplication readApplication(const Json::Value& body)
     application.roleTitle = readText(body, "role_title", 200).value_or("");
     if (application.companyName.empty() || application.roleTitle.empty())
         throw std::invalid_argument("Company name and job title are required.");
-    application.status = readText(body, "status", 12).value_or("");
-    if (std::ranges::find(statuses, application.status) == statuses.end())
-        throw std::invalid_argument("Choose an application status.");
+    application.status = readStatus(body);
     application.location = readText(body, "location", 200);
     application.employmentType = readText(body, "employment_type", 20);
     if (application.employmentType &&
@@ -123,18 +171,167 @@ NewApplication readApplication(const Json::Value& body)
     return application;
 }
 
-Json::Value serialize(const orm::Row& row)
+Json::Value serialize(const orm::Row& row, std::span<const char* const> names)
 {
     Json::Value body;
     body["id"] = row["id"].as<std::string>();
-    body["created_at"] = row["created_at"].as<std::string>();
-    for (const auto field : fields)
+    for (const auto field : names)
         body[field] = row[field].isNull() ? Json::Value() : Json::Value(row[field].as<std::string>());
     return body;
 }
 
+Json::Value serializeDetails(const orm::Row& row)
+{
+    Json::Value body = serialize(row, fields);
+    for (const auto field : {"job_description", "recruiter_name", "recruiter_email", "cv_version",
+                              "cover_letter_reference"})
+        body[field] = row[field].isNull() ? Json::Value() : Json::Value(row[field].as<std::string>());
+    Json::Reader reader;
+    for (const auto field : {"note_entries", "interviews", "documents"})
+    {
+        if (!reader.parse(row[field].as<std::string>(), body[field]))
+            throw std::runtime_error("Invalid application activity result.");
+    }
+    return body;
+}
+
+HttpResponsePtr notFound()
+{
+    return failure(k404NotFound, "Application or activity not found.");
+}
+
+HttpResponsePtr changed(bool found)
+{
+    return found ? response(k204NoContent) : notFound();
+}
+
+HttpResponsePtr created(const std::optional<std::string>& id)
+{
+    if (!id)
+        return notFound();
+    Json::Value body;
+    body["id"] = *id;
+    return response(k201Created, body);
+}
+
+std::string encodeFilename(std::string_view filename)
+{
+    constexpr std::string_view hex = "0123456789ABCDEF";
+    std::string encoded;
+    for (unsigned char character : filename)
+    {
+        if ((character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') ||
+            (character >= '0' && character <= '9') || character == '.' || character == '-' || character == '_')
+        {
+            encoded += static_cast<char>(character);
+        }
+        else
+        {
+            encoded += '%';
+            encoded += hex[character >> 4];
+            encoded += hex[character & 15];
+        }
+    }
+    return encoded;
+}
+
+Task<HttpResponsePtr> handleDocument(const Repository& repository, const std::string& userId,
+                                     const HttpRequestPtr& request, const std::string& id, const std::string& kind)
+{
+    if (kind != "resume" && kind != "cover-letter")
+        co_return notFound();
+
+    if (request->method() == Get)
+    {
+        const auto rows = co_await repository.findDocument(userId, id, kind);
+        if (rows.empty())
+            co_return notFound();
+        auto result = HttpResponse::newHttpResponse();
+        result->setContentTypeCode(CT_APPLICATION_OCTET_STREAM);
+        result->addHeader("Cache-Control", "no-store");
+        result->addHeader("X-Content-Type-Options", "nosniff");
+        result->addHeader("Content-Disposition", "attachment; filename=\"" + kind + "." +
+            rows[0]["extension"].as<std::string>() + "\"; filename*=UTF-8''" +
+            encodeFilename(rows[0]["filename"].as<std::string>()));
+        result->setBody(utils::base64Decode(rows[0]["encoded"].as<std::string>()));
+        co_return result;
+    }
+    if (request->method() == Delete)
+        co_return changed(co_await repository.deleteDocument(userId, id, kind));
+
+    const auto contents = request->body();
+    if (contents.empty() || contents.size() > 2 * 1024 * 1024)
+        co_return failure(k400BadRequest, "Choose a document up to 2 MB.");
+    const auto filename = utils::urlDecode(request->getHeader("x-careertrack-filename"));
+    if (filename.empty() || filename.size() > 255 ||
+        std::ranges::any_of(filename, [](unsigned char ch) { return ch < 32 || ch == 127 || ch == '/' || ch == '\\'; }))
+        co_return failure(k400BadRequest, "Choose a document with a valid filename.");
+
+    const auto dot = filename.find_last_of('.');
+    auto extension = dot == std::string::npos ? std::string{} : filename.substr(dot + 1);
+    std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return std::tolower(ch); });
+    const bool pdf = extension == "pdf" && contents.starts_with("%PDF-");
+    const bool doc = extension == "doc" && contents.starts_with("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1");
+    const bool docx = extension == "docx" && contents.starts_with("PK\x03\x04") &&
+        contents.find("word/document.xml") != std::string_view::npos &&
+        contents.find("[Content_Types].xml") != std::string_view::npos;
+    if (!pdf && !doc && !docx)
+        co_return failure(k400BadRequest, "Choose a PDF, DOC, or DOCX document.");
+
+    const auto rows = co_await repository.saveDocument(
+        userId, id, kind, filename, extension, std::vector<char>(contents.begin(), contents.end()));
+    if (rows.empty())
+        co_return notFound();
+    Json::Value body;
+    body["filename"] = rows[0]["filename"].as<std::string>();
+    body["size"] = rows[0]["size"].as<int>();
+    body["uploaded_at"] = rows[0]["uploaded_at"].as<std::string>();
+    co_return response(k200OK, body);
+}
+
+Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::string& userId,
+                                     const HttpRequestPtr& request, const std::string& id,
+                                     std::string_view resource, const std::string& noteId)
+{
+    if (resource == "schedule")
+    {
+        const auto rows = co_await repository.listInterviews(userId);
+        Json::Value body(Json::arrayValue);
+        constexpr std::array columns{"title", "starts_at", "ends_at", "location", "application_id", "company_name"};
+        for (const auto& row : rows)
+            body.append(serialize(row, columns));
+        co_return response(k200OK, body);
+    }
+    if (request->method() == Delete)
+        co_return changed(co_await repository.deleteNote(userId, id, noteId));
+
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject())
+        co_return failure(k400BadRequest, "Send application data as JSON.");
+    if (resource == "details")
+        co_return changed(co_await repository.updateDetails(userId, id, readDetails(*body)));
+    if (resource == "status")
+        co_return changed(co_await repository.updateStatus(userId, id, readStatus(*body)));
+    if (resource == "follow-up")
+    {
+        if (!body->isMember("follow_up_on"))
+            co_return failure(k400BadRequest, "Provide a follow-up date or null to clear it.");
+        co_return changed(co_await repository.updateFollowUp(userId, id, readDate(*body, "follow_up_on")));
+    }
+    if (resource == "interviews")
+        co_return created(co_await repository.addInterview(userId, id, readInterview(*body)));
+
+    const auto note = readText(*body, "body", 10000);
+    if (!note)
+        co_return failure(k400BadRequest, "Enter a note before saving.");
+    if (noteId.empty())
+        co_return created(co_await repository.addNote(userId, id, *note));
+    co_return changed(co_await repository.updateNote(userId, id, noteId, *note));
+}
+
 Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string& origin,
-                             const HttpRequestPtr& request, std::string id)
+                             const HttpRequestPtr& request, std::string id,
+                             std::string_view resource = {}, std::string noteId = {})
 {
     if (!database)
         co_return failure(k503ServiceUnavailable, "Applications are temporarily unavailable.");
@@ -147,11 +344,15 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
         if (method != Get && !validWriteOrigin(request, origin))
             co_return failure(k403Forbidden, "Application request was rejected.");
         static const std::regex uuid("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
-        const auto notFound = [] { return failure(k404NotFound, "Application not found."); };
-        if (!id.empty() && !std::regex_match(id, uuid))
+        if ((!id.empty() && !std::regex_match(id, uuid)) ||
+            (resource == "notes" && !noteId.empty() && !std::regex_match(noteId, uuid)))
             co_return notFound();
 
         Repository repository(database);
+        if (resource == "documents")
+            co_return co_await handleDocument(repository, user->id, request, id, noteId);
+        if (!resource.empty())
+            co_return co_await handleActivity(repository, user->id, request, id, resource, noteId);
         if (method == Get)
         {
             if (id.empty())
@@ -159,11 +360,19 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
                 const auto rows = co_await repository.listApplications(user->id);
                 Json::Value body(Json::arrayValue);
                 for (const auto& row : rows)
-                    body.append(serialize(row));
+                {
+                    auto application = serialize(row, fields);
+                    application["created_at"] = row["created_at"].as<std::string>();
+                    body.append(std::move(application));
+                }
                 co_return response(k200OK, body);
             }
             const auto rows = co_await repository.findApplication(user->id, id);
-            co_return rows.empty() ? notFound() : response(k200OK, serialize(rows[0]));
+            if (rows.empty())
+                co_return notFound();
+            auto application = serializeDetails(rows[0]);
+            application["created_at"] = rows[0]["created_at"].as<std::string>();
+            co_return response(k200OK, application);
         }
         if (method == Delete)
         {
@@ -177,9 +386,8 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
         auto application = readApplication(*body);
         if (method == Post)
         {
-            Json::Value created;
-            created["id"] = co_await repository.createApplication(user->id, std::move(application));
-            co_return response(k201Created, created);
+            const auto applicationId = co_await repository.createApplication(user->id, std::move(application));
+            co_return created(applicationId);
         }
         const bool updated = co_await repository.updateApplication(user->id, id, std::move(application));
         co_return updated ? response(k204NoContent) : notFound();
@@ -207,5 +415,26 @@ void registerApplications(orm::DbClientPtr database)
         [database, origin](HttpRequestPtr request, std::string id) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id));
         }, {Get, Put, Delete});
+    for (const auto resource : {"details", "status", "follow-up", "notes", "interviews"})
+    {
+        const std::string path = std::string("/api/applications/{1}/") + resource;
+        const auto method = std::string_view(resource) == "notes" || std::string_view(resource) == "interviews" ? Post : Put;
+        app().registerHandler(path,
+            [database, origin, resource](HttpRequestPtr request, std::string id) -> Task<HttpResponsePtr> {
+                co_return co_await handle(database, origin, request, std::move(id), resource);
+            }, {method});
+    }
+    app().registerHandler("/api/applications/{1}/notes/{2}",
+        [database, origin](HttpRequestPtr request, std::string id, std::string noteId) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, std::move(id), "notes", std::move(noteId));
+        }, {Put, Delete});
+    app().registerHandler("/api/applications/{1}/documents/{2}",
+        [database, origin](HttpRequestPtr request, std::string id, std::string kind) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, std::move(id), "documents", std::move(kind));
+        }, {Get, Put, Delete});
+    app().registerHandler("/api/interviews",
+        [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, {}, "schedule");
+        }, {Get});
 }
 }  // namespace careertrack

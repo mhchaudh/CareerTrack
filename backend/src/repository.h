@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace careertrack
 {
@@ -24,6 +25,13 @@ struct NewApplication
     std::optional<std::string> source;
     std::optional<std::string> followUpOn;
     std::optional<std::string> notes;
+};
+
+struct ApplicationDetails
+{
+    std::optional<std::string> jobDescription;
+    std::optional<std::string> recruiterName;
+    std::optional<std::string> recruiterEmail;
 };
 
 struct NewInterview
@@ -47,10 +55,19 @@ class Repository
     drogon::Task<bool> updateApplication(std::string userId, std::string applicationId, NewApplication application) const;
     drogon::Task<bool> deleteApplication(std::string userId, std::string applicationId) const;
     drogon::Task<drogon::orm::Result> listStatusHistory(std::string userId, std::string applicationId) const;
-    drogon::Task<drogon::orm::Result> listInterviews(std::string userId, std::string applicationId) const;
+    drogon::Task<drogon::orm::Result> listInterviews(std::string userId, std::optional<std::string> applicationId = std::nullopt) const;
     drogon::Task<drogon::orm::Result> listNotes(std::string userId, std::string applicationId) const;
 
     drogon::Task<std::string> createApplication(std::string userId, NewApplication application) const;
+    drogon::Task<drogon::orm::Result> findDocument(std::string userId, std::string applicationId, std::string kind) const;
+    drogon::Task<drogon::orm::Result> saveDocument(std::string userId, std::string applicationId, std::string kind,
+        std::string filename, std::string extension, std::vector<char> content) const;
+    drogon::Task<bool> deleteDocument(std::string userId, std::string applicationId, std::string kind) const;
+    drogon::Task<bool> updateDetails(std::string userId, std::string applicationId, ApplicationDetails details) const;
+    drogon::Task<bool> updateFollowUp(
+        std::string userId, std::string applicationId, std::optional<std::string> date) const;
+    drogon::Task<bool> updateNote(std::string userId, std::string applicationId, std::string noteId, std::string body) const;
+    drogon::Task<bool> deleteNote(std::string userId, std::string applicationId, std::string noteId) const;
     drogon::Task<bool> updateStatus(std::string userId, std::string applicationId, std::string status) const;
     drogon::Task<std::optional<std::string>> addInterview(
         std::string userId, std::string applicationId, NewInterview interview) const;

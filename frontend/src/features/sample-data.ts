@@ -1,4 +1,4 @@
-import { blankApplication, type Application } from "./application-data";
+import { blankActivity, blankApplication, type Application, type ApplicationActivity } from "./application-data";
 
 export const demoApplications: Application[] = [
   { ...blankApplication, id: "demo-1", company_name: "Fieldnote Studio", role_title: "Product Designer", status: "interview", applied_on: "2026-12-10", created_at: "2026-12-10" },
@@ -11,7 +11,17 @@ export const demoApplications: Application[] = [
   { ...blankApplication, id: "demo-8", company_name: "Cedar Signal", role_title: "Interface Designer", status: "withdrawn", applied_on: "2026-11-27", created_at: "2026-11-27" },
 ];
 
-export const demoInterviews = [
-  { company: "Fieldnote Studio", round: "Portfolio review", startsAt: "2026-12-16T10:00:00", month: "Dec", day: "16", time: "10:00 AM" },
-  { company: "Morrow Labs", round: "Technical interview", startsAt: "2026-12-18T14:30:00", month: "Dec", day: "18", time: "2:30 PM" },
-];
+export const demoActivities: Record<string, ApplicationActivity> = {
+  "demo-1": {
+    ...blankActivity,
+    job_description: "Design tools for independent publishers. Work with a small product team on research, prototypes, and accessible interfaces.",
+    recruiter_name: "Robin Hale",
+    recruiter_email: "robin@fieldnote.example.test",
+    note_entries: [{ id: "demo-note-1", body: "Bring two projects for the portfolio review.", created_at: "2026-12-10T09:00:00Z", updated_at: null }],
+    interviews: [{ id: "demo-interview-1", title: "Portfolio review", starts_at: "2026-12-16T10:00:00", ends_at: null, location: "Video call" }],
+  },
+  "demo-5": {
+    ...blankActivity,
+    interviews: [{ id: "demo-interview-2", title: "Technical interview", starts_at: "2026-12-18T14:30:00", ends_at: null, location: null }],
+  },
+};

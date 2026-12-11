@@ -36,10 +36,51 @@ export const blankApplication: ApplicationInput = {
   follow_up_on: null, notes: null,
 };
 
-export async function applicationRequest<T>(method: "GET" | "POST" | "PUT" | "DELETE", {
-  id, input, signal,
-}: { id?: string; input?: ApplicationInput; signal?: AbortSignal } = {}): Promise<T> {
-  const response = await fetch(id ? `/api/applications/${encodeURIComponent(id)}` : "/api/applications", {
+export const detailFields = [
+  ["job_description", "Job description", 30000],
+  ["recruiter_name", "Recruiter or hiring manager", 200],
+  ["recruiter_email", "Recruiter email", 254],
+] as const;
+
+export type ApplicationDetails = Record<(typeof detailFields)[number][0], string | null>;
+
+export type Note = { id: string; body: string; created_at: string; updated_at: string | null };
+export type InterviewInput = { title: string; starts_at: string; ends_at: string | null; location: string | null };
+export type Interview = InterviewInput & { id: string };
+export type ScheduleEntry = Interview & { application_id: string; company_name: string };
+
+export const documentKinds = { resume: "Résumé", "cover-letter": "Cover letter" } as const;
+export type DocumentKind = keyof typeof documentKinds;
+export type ApplicationDocument = { filename: string; size: number; uploaded_at: string; localFile?: File };
+
+export type ApplicationActivity = ApplicationDetails & {
+  note_entries: Note[];
+  interviews: Interview[];
+  documents: Partial<Record<DocumentKind, ApplicationDocument>>;
+  cv_version?: string | null;
+  cover_letter_reference?: string | null;
+};
+
+export const blankActivity: ApplicationActivity = {
+  job_description: null, recruiter_name: null, recruiter_email: null,
+  note_entries: [], interviews: [], documents: {},
+};
+
+export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+export const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function formatDate(date: string | null) {
+  return date ? dateFormat.format(new Date(date + "T00:00:00Z")) : "—";
+}
+
+export function applicationHref(base: string, id: string) {
+  return `${base}/applications/${encodeURIComponent(id)}`;
+}
+
+export async function careertrackRequest<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", {
+  input, signal,
+}: { input?: object; signal?: AbortSignal } = {}): Promise<T> {
+  const response = await fetch(path, {
     method, signal, cache: "no-store",
     headers: method === "GET" ? undefined : {
       "Content-Type": "application/json", "X-CareerTrack-CSRF": "1",
@@ -51,4 +92,32 @@ export async function applicationRequest<T>(method: "GET" | "POST" | "PUT" | "DE
     throw new Error(body?.error ?? "Could not reach your applications. Try again.");
   }
   return response.status === 204 ? undefined as T : response.json();
+}
+
+export function applicationRequest<T>(method: "GET" | "POST" | "PUT" | "DELETE", {
+  id, resource, input, signal,
+}: { id?: string; resource?: string; input?: object; signal?: AbortSignal } = {}): Promise<T> {
+  const path = id ? `/api/applications/${encodeURIComponent(id)}` : "/api/applications";
+  return careertrackRequest<T>(resource ? `${path}/${resource}` : path, method, { input, signal });
+}
+
+export function documentPath(id: string, kind: DocumentKind) {
+  return `/api/applications/${encodeURIComponent(id)}/documents/${kind}`;
+}
+
+export async function uploadDocument(id: string, kind: DocumentKind, file: File): Promise<ApplicationDocument> {
+  const response = await fetch(documentPath(id, kind), {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-CareerTrack-CSRF": "1",
+      "X-CareerTrack-Filename": encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error ?? "Could not upload the document. Try again.");
+  }
+  return response.json();
 }

@@ -1,40 +1,59 @@
+import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
-import { ApplicationsTable, type ApplicationActions } from "./applications";
-import { demoInterviews } from "./sample-data";
-import type { Application } from "./application-data";
+import { ApplicationsTable } from "./applications";
+import { applicationHref, careertrackRequest, dateTimeFormat, type Application, type ScheduleEntry } from "./application-data";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 
-export function InterviewList({ demo }: { demo: boolean }) {
-  if (!demo) return <EmptyState title="No interviews scheduled" description="Interview scheduling is not available yet." />;
+export function InterviewList({ base, demoSchedule, upcoming = false }: {
+  base: string;
+  demoSchedule?: ScheduleEntry[];
+  upcoming?: boolean;
+}) {
+  const [schedule, setSchedule] = useState<ScheduleEntry[] | null>(null);
+  const [error, setError] = useState(false);
+  const [openedAt] = useState(Date.now);
+  const demo = demoSchedule !== undefined;
+  useEffect(() => {
+    if (demo) return;
+    const controller = new AbortController();
+    careertrackRequest<ScheduleEntry[]>("/api/interviews", "GET", { signal: controller.signal }).then((rows) => {
+      if (!controller.signal.aborted) setSchedule(rows);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [demo]);
+
+  if (error) return <p role="alert" className="text-sm text-destructive">Could not load the interview schedule.</p>;
+  const entries = demoSchedule ?? schedule;
+  if (!entries) return <p role="status" className="text-sm text-muted-foreground">Loading interviews…</p>;
+  const rows = upcoming ? entries.filter((entry) => Date.parse(entry.starts_at) >= openedAt).slice(0, 4) : entries;
+  if (!rows.length) return <EmptyState title={upcoming ? "No upcoming interviews" : "No interviews scheduled"}
+    description="Schedule an interview from an application’s detail page." />;
+
   return (
     <ul className="divide-y divide-border border-y border-border">
-      {demoInterviews.map((interview) => (
-        <li key={interview.company} className="flex min-w-0 gap-3.5 py-3.5">
-          <div className="flex w-9 shrink-0 flex-col text-primary">
-            <span className="text-xs leading-tight font-semibold tracking-wide uppercase">{interview.month}</span>
-            <span className="font-display text-[1.65rem] leading-tight tabular-nums">{interview.day}</span>
-          </div>
-          <div className="min-w-0 grow">
-            <p className="text-[15px] leading-snug font-semibold">{interview.company}</p>
-            <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{interview.round}</p>
-            <time dateTime={interview.startsAt} className="mt-0.5 block text-sm leading-snug text-muted-foreground">
-              {interview.time}
-            </time>
-          </div>
+      {rows.map((interview) => (
+        <li key={interview.id} className="min-w-0 break-words py-3.5">
+          <a href={applicationHref(base, interview.application_id)} className="font-semibold text-primary hover:underline">{interview.company_name}</a>
+          <p className="mt-0.5 text-sm">{interview.title}</p>
+          <time dateTime={interview.starts_at} className="mt-0.5 block text-sm text-muted-foreground">
+            {dateTimeFormat.format(new Date(interview.starts_at))}
+          </time>
+          {interview.location && <p className="mt-0.5 text-sm text-muted-foreground">{interview.location}</p>}
         </li>
       ))}
     </ul>
   );
 }
 
-export function Overview({ base, applications, demo, actions }: {
+export function Overview({ base, applications, demoSchedule }: {
   base: string;
   applications: Application[];
-  demo: boolean;
-  actions: ApplicationActions;
+  demoSchedule?: ScheduleEntry[];
 }) {
   const totals = {
     applications: applications.length,
@@ -59,7 +78,7 @@ export function Overview({ base, applications, demo, actions }: {
               <a href={`${base}/applications`}>View all <ArrowRight aria-hidden="true" /></a>
             </Button>
           </header>
-          {applications.length ? <ApplicationsTable applications={applications.slice(0, 5)} label="Recent applications" actions={actions} />
+          {applications.length ? <ApplicationsTable applications={applications.slice(0, 5)} label="Recent applications" base={base} />
             : <EmptyState title="No applications yet" description="Add your first application to see it here." />}
         </section>
 
@@ -67,7 +86,7 @@ export function Overview({ base, applications, demo, actions }: {
           <header className="mb-2 flex min-h-9 items-center">
             <h2 id="interviews-title" className="font-display text-[1.35rem] leading-tight font-medium sm:text-2xl">Upcoming interviews</h2>
           </header>
-          <InterviewList demo={demo} />
+          <InterviewList base={base} demoSchedule={demoSchedule} upcoming />
           <Button variant="ghost" size="small" className="mt-1.5 -ml-2.5 text-primary hover:text-primary" asChild>
             <a href={`${base}/interviews`}>View schedule <ArrowRight aria-hidden="true" /></a>
           </Button>
