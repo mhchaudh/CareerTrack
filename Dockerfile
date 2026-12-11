@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=backend-build /build/careertrack ./careertrack
 COPY --from=frontend-build /build/dist ./public
+RUN mkdir -p /app/uploads/tmp && chown -R 10001:10001 /app/uploads
 
 ENV PORT=3000
 EXPOSE 3000
