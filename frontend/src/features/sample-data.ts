@@ -3,6 +3,7 @@ export const applicationStatuses = ["Applied", "Screening", "Interview", "Offer"
 export type ApplicationStatus = (typeof applicationStatuses)[number];
 
 export type DemoApplication = {
+  id?: string;
   company: string;
   initials: string;
   role: string;

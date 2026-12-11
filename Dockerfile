@@ -13,6 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && cmake --install /tmp/drogon/build \
     && rm -rf /tmp/drogon
 
+RUN apt-get update && apt-get install -y --no-install-recommends libsodium-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG BUILD_TESTING=OFF
 RUN --mount=type=bind,target=/src \
     cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=${BUILD_TESTING} \
@@ -27,7 +30,7 @@ RUN npm ci && npm run build && rm -rf node_modules
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libjsoncpp25 libpq5 libssl3 libstdc++6 libuuid1 zlib1g \
+    ca-certificates libjsoncpp25 libpq5 libsodium23 libssl3 libstdc++6 libuuid1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

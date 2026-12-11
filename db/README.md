@@ -1,6 +1,6 @@
 # PostgreSQL setup
 
-The preview uses sample data. Set up PostgreSQL if you want to work on the backend or run the database tests.
+Sign-in uses PostgreSQL. The workspace still shows sample data after signing in.
 
 ## Local development
 
@@ -44,6 +44,7 @@ Copy `.env.example` to `.env`. Replace `chosen-dev-password` with the password y
 CAREERTRACK_ENV=development
 DATABASE_SSLMODE=disable
 DATABASE_URL=postgresql://careertrack_app:chosen-dev-password@careertrack-postgres:5432/careertrack_dev
+CAREERTRACK_ORIGIN=http://localhost:3000
 ```
 
 ```sh
@@ -58,7 +59,15 @@ With the app running, check the connection from another terminal.
 curl -fsS http://localhost:3000/api/ready
 ```
 
-`/api/health` tells you if the server is up. `/api/ready` also checks that the app can connect to PostgreSQL, that migrations have run, and that the app role enforces row-level security. Expect HTTP 503 from `/api/ready` if you launch the preview without a database.
+`/api/health` tells you if the server is up. `/api/ready` checks the database connection, the expected migration, and the runtime role. Open [localhost:3000](http://localhost:3000) and create an account. You can also open the Demo without an account.
+
+## Sign-in settings
+
+If you already have a database, run `./db/migrate.sh` and rerun `db/runtime-grants.sql` to apply the auth migration and give the app role access to the new functions.
+
+Set `CAREERTRACK_ORIGIN` to the exact address in your browser, without a trailing slash. Use the Vite origin if you access the UI through Vite, and the HTTPS origin on Render. Set `CAREERTRACK_ENV=development` for local HTTP only.
+
+Sessions last seven days. Signing out revokes the current session. Passwords must be 12–128 bytes and are hashed with libsodium Argon2id. Auth writes require the configured origin and a custom header. Login limits are per server process.
 
 ## Neon and Render
 

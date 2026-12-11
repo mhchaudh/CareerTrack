@@ -8,4 +8,8 @@ GRANT SELECT, INSERT ON careertrack.job_applications TO :"runtime_role";
 GRANT UPDATE (status) ON careertrack.job_applications TO :"runtime_role";
 GRANT SELECT ON careertrack.application_status_history TO :"runtime_role";
 GRANT SELECT, INSERT ON careertrack.interviews, careertrack.application_notes TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION careertrack.password_account(text),
+    careertrack.register_account(text, text, text, text, text),
+    careertrack.start_session(uuid, text, text), careertrack.session_account(text),
+    careertrack.revoke_session(text) TO :"runtime_role";
 COMMIT;

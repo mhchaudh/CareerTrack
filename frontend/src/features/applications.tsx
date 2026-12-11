@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { Dropdown } from "@/components/ui/dropdown";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { applicationStatuses, demoApplications, type ApplicationStatus, type DemoApplication } from "./sample-data";
+import { applicationStatuses, type ApplicationStatus, type DemoApplication } from "./sample-data";
 
 const statusTones = {
   Applied: "neutral",
@@ -56,9 +57,10 @@ function ApplicationDetails({ application }: { application: DemoApplication }) {
   );
 }
 
-export function ApplicationsTable({ applications, label }: {
+export function ApplicationsTable({ applications, label, onStatusChange }: {
   applications: DemoApplication[];
   label: string;
+  onStatusChange?: (application: DemoApplication, status: ApplicationStatus) => void;
 }) {
   if (applications.length === 0) {
     return (
@@ -80,9 +82,17 @@ export function ApplicationsTable({ applications, label }: {
       </TableHeader>
       <tbody>
         {applications.map((application) => (
-          <TableRow key={application.company} className="hover:bg-muted/50">
+          <TableRow key={application.id ?? application.company} className="hover:bg-muted/50">
             <TableCell><ApplicationDetails application={application} /></TableCell>
-            <TableCell><ApplicationStatusIndicator status={application.status} /></TableCell>
+            <TableCell>{onStatusChange ? (
+              <Dropdown aria-label={`Status for ${application.company}`} value={application.status}
+                onChange={(event) => {
+                  const status = applicationStatuses.find((option) => option === event.currentTarget.value);
+                  if (status) onStatusChange(application, status);
+                }}>
+                {applicationStatuses.map((option) => <option key={option}>{option}</option>)}
+              </Dropdown>
+            ) : <ApplicationStatusIndicator status={application.status} />}</TableCell>
             <TableCell className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
               <time dateTime={application.appliedOn}>{application.dateLabel}</time>
             </TableCell>
@@ -93,14 +103,40 @@ export function ApplicationsTable({ applications, label }: {
   );
 }
 
-export function ApplicationsPage() {
+export function ApplicationsPage({ applications, onChange }: {
+  applications: DemoApplication[];
+  onChange?: (applications: DemoApplication[]) => void;
+}) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [adding, setAdding] = useState(false);
   const search = query.trim().toLowerCase();
-  const matches = demoApplications.filter((application) => (
+  const matches = applications.filter((application) => (
     (status === "all" || application.status === status) &&
     `${application.company} ${application.role}`.toLowerCase().includes(search)
   ));
+
+  function addApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const company = String(form.get("company") ?? "").trim();
+    const role = String(form.get("role") ?? "").trim();
+    if (!company || !role || !onChange) return;
+
+    const now = new Date();
+    onChange([{
+      id: String(applications.length),
+      company,
+      initials: company[0],
+      role,
+      status: "Applied",
+      appliedOn: now.toISOString().slice(0, 10),
+      dateLabel: new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(now),
+    }, ...applications]);
+    setQuery("");
+    setStatus("all");
+    setAdding(false);
+  }
 
   return (
     <section aria-label="Filter and browse applications" className="min-w-0">
@@ -125,10 +161,26 @@ export function ApplicationsPage() {
           {applicationStatuses.map((option) => <option key={option}>{option}</option>)}
         </Dropdown>
         <span role="status" className="sm:ml-auto text-sm text-muted-foreground">
-          {matches.length} of {demoApplications.length} applications
+          {matches.length} of {applications.length} applications
         </span>
+        {onChange && (
+          <Dialog open={adding} onOpenChange={setAdding}>
+            <DialogTrigger asChild><Button>Add application</Button></DialogTrigger>
+            <DialogContent>
+              <DialogTitle>Add application</DialogTitle>
+              <DialogDescription>This application stays in the demo until you refresh or exit.</DialogDescription>
+              <form className="mt-4 space-y-3" onSubmit={addApplication}>
+                <label className="block text-sm">Company<Input name="company" required maxLength={200} className="mt-1" /></label>
+                <label className="block text-sm">Role<Input name="role" required maxLength={200} className="mt-1" /></label>
+                <Button type="submit">Add application</Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
-      <ApplicationsTable applications={matches} label="Demo applications" />
+      <ApplicationsTable applications={matches} label="Demo applications"
+        onStatusChange={onChange && ((application, nextStatus) =>
+          onChange(applications.map((row) => row === application ? { ...row, status: nextStatus } : row)))} />
     </section>
   );
 }

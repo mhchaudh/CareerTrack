@@ -3,6 +3,8 @@ project(CareerTrack LANGUAGES CXX)
 
 find_package(Drogon 1.9.11 CONFIG REQUIRED)
 find_package(PostgreSQL REQUIRED)
+find_path(SODIUM_INCLUDE_DIR sodium.h REQUIRED)
+find_library(SODIUM_LIBRARY sodium REQUIRED)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,8 +14,9 @@ add_library(careertrack_database backend/src/database.cpp backend/src/repository
 target_include_directories(careertrack_database PUBLIC backend/src)
 target_link_libraries(careertrack_database PUBLIC Drogon::Drogon PRIVATE PostgreSQL::PostgreSQL)
 
-add_executable(careertrack backend/src/main.cpp)
-target_link_libraries(careertrack PRIVATE careertrack_database)
+add_executable(careertrack backend/src/main.cpp backend/src/auth.cpp)
+target_include_directories(careertrack PRIVATE ${SODIUM_INCLUDE_DIR})
+target_link_libraries(careertrack PRIVATE careertrack_database ${SODIUM_LIBRARY})
 
 option(BUILD_TESTING "Build PostgreSQL integration tests" OFF)
 include(CTest)

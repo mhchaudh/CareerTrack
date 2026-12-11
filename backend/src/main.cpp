@@ -1,3 +1,4 @@
+#include "auth.h"
 #include "database.h"
 
 #include <drogon/drogon.h>
@@ -45,7 +46,9 @@ int main()
 
     try
     {
-        careertrack::registerDatabaseReadiness(careertrack::connectDatabase());
+        const auto database = careertrack::connectDatabase();
+        careertrack::registerDatabaseReadiness(database);
+        careertrack::registerAuth(database);
     }
     catch (const std::exception& error)
     {
@@ -67,7 +70,8 @@ int main()
         },
         {drogon::Get});
 
-    app.setDocumentRoot("./public")
+    app.setClientMaxBodySize(16 * 1024)
+        .setDocumentRoot("./public")
         .setHomePage("index.html")
         .setFileTypes({"html", "css", "js", "woff2", "png", "txt"})
         .addListener("0.0.0.0", *port)

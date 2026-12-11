@@ -17,6 +17,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ApplicationsPage } from "@/features/applications";
 import { InterviewList, Overview } from "@/features/overview";
 import { SettingsPage } from "@/features/settings";
+import { demoApplications, type DemoApplication } from "@/features/sample-data";
+import { AuthPage } from "@/features/auth";
+import { authRequest, useSession } from "@/lib/session";
 import { useApiHealth, type ApiHealth } from "@/lib/api-health";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -38,7 +41,7 @@ function subscribeToSection(notify: () => void) {
 }
 
 function getSection() {
-  return sections.find(({ id }) => window.location.hash === `#/${id}`) ?? sections[0];
+  return sections.find(({ id }) => window.location.hash.replace(/^#\/demo(?=\/|$)/, "#") === `#/${id}`) ?? sections[0];
 }
 
 const apiLabels = {
@@ -47,9 +50,10 @@ const apiLabels = {
   unavailable: { label: "API unavailable", color: "bg-[#e2bd83]" },
 };
 
-function Navigation({ section, health, onNavigate }: {
+function Navigation({ section, health, base, onNavigate }: {
   section: Section;
   health: ApiHealth;
+  base: string;
   onNavigate?: () => void;
 }) {
   return (
@@ -59,7 +63,7 @@ function Navigation({ section, health, onNavigate }: {
           {sections.map(({ id, title, icon: Icon }) => (
             <li key={id}>
               <a
-                href={`#/${id}`}
+                href={`${base}/${id}`}
                 aria-current={id === section.id ? "page" : undefined}
                 className="flex min-h-10 items-center gap-3 border-l-2 border-transparent px-3 text-[15px] font-medium text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-marker aria-[current=page]:border-rail-marker aria-[current=page]:bg-rail-hover aria-[current=page]:text-rail-foreground"
                 onClick={onNavigate}
@@ -73,7 +77,7 @@ function Navigation({ section, health, onNavigate }: {
       </nav>
       <div className="border-t border-rail-line px-6 py-4">
         <a
-          href="#/settings"
+          href={`${base}/settings`}
           className="flex min-h-8 w-fit items-center gap-2.5 text-[13px] font-medium text-rail-muted hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-rail-marker"
           onClick={onNavigate}
         >
@@ -85,10 +89,10 @@ function Navigation({ section, health, onNavigate }: {
   );
 }
 
-function Brand({ onNavigate }: { onNavigate?: () => void }) {
+function Brand({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
   return (
     <a
-      href="#/overview"
+      href={`${base}/overview`}
       className="flex w-fit items-center gap-2.5 text-xl leading-none font-semibold tracking-[-0.025em] text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rail-marker"
       onClick={onNavigate}
     >
@@ -98,7 +102,7 @@ function Brand({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function MobileNavigation({ section, health }: { section: Section; health: ApiHealth }) {
+function MobileNavigation({ section, health, base }: { section: Section; health: ApiHealth; base: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -129,15 +133,18 @@ function MobileNavigation({ section, health }: { section: Section; health: ApiHe
         <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
         <DialogDescription className="sr-only">Choose a CareerTrack section.</DialogDescription>
         <div className="flex h-17 shrink-0 items-center border-b border-rail-line px-6">
-          <Brand onNavigate={closeMenu} />
+          <Brand base={base} onNavigate={closeMenu} />
         </div>
-        <Navigation section={section} health={health} onNavigate={closeMenu} />
+        <Navigation base={base} section={section} health={health} onNavigate={closeMenu} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function App() {
+function Workspace({ demo = false }: { demo?: boolean }) {
+  const base = demo ? "#/demo" : "#";
+  const [applications, setApplications] = useState<DemoApplication[]>(demoApplications);
+  const [logoutError, setLogoutError] = useState(false);
   const section = useSyncExternalStore(subscribeToSection, getSection);
   const health = useApiHealth();
   const { preference, isDark, setTheme } = useTheme();
@@ -167,15 +174,15 @@ function App() {
       </a>
       <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto bg-rail lg:flex">
         <div className="flex h-23 shrink-0 items-center px-6">
-          <Brand />
+          <Brand base={base} />
         </div>
-        <Navigation section={section} health={health} />
+        <Navigation base={base} section={section} health={health} />
       </aside>
 
       <div className="min-w-0">
         <header className="flex h-15 items-center bg-rail px-4 text-rail-foreground sm:px-8 lg:hidden">
-          <MobileNavigation section={section} health={health} />
-          <Brand />
+          <MobileNavigation base={base} section={section} health={health} />
+          <Brand base={base} />
         </header>
 
         <main
@@ -190,7 +197,21 @@ function App() {
               {section.title}
             </h1>
             <div className="flex items-center gap-2 sm:gap-3">
-              <span className="text-[13px] text-muted-foreground">Demo data</span>
+              <span className="text-[13px] text-muted-foreground">{demo ? "Demo · Changes reset on refresh" : "Sample data"}</span>
+              {demo ? <Button variant="ghost" size="small" asChild><a href="#/login">Exit demo</a></Button> : <>
+              <Button variant="ghost" size="small" asChild><a href="#/demo">Demo</a></Button>
+              <Button variant="ghost" size="small" onClick={async () => {
+                setLogoutError(false);
+                try {
+                  const response = await authRequest("logout");
+                  if (!response.ok && response.status !== 401) throw Error("Logout failed");
+                  location.replace("/#/login");
+                  location.reload();
+                } catch {
+                  setLogoutError(true);
+                }
+              }}>Sign out</Button>
+              </>}
               <Button
                 size="icon"
                 variant="ghost"
@@ -203,8 +224,9 @@ function App() {
             </div>
           </div>
 
-          {section.id === "overview" && <Overview />}
-          {section.id === "applications" && <ApplicationsPage />}
+          {logoutError && <p role="alert" className="mb-4 text-sm text-destructive">Could not sign out. Try again.</p>}
+          {section.id === "overview" && <Overview base={base} applications={demo ? applications : undefined} />}
+          {section.id === "applications" && <ApplicationsPage applications={applications} onChange={demo ? setApplications : undefined} />}
           {section.id === "board" && (
             <EmptyState title="No stages yet" description="The application board is still a preview." />
           )}
@@ -221,6 +243,23 @@ function App() {
       </div>
     </div>
   );
+}
+
+function AccountWorkspace({ hash }: { hash: string }) {
+  const { session, unavailable, retry } = useSession();
+  if (session?.user) return <Workspace />;
+  return <AuthPage key={hash} registrationEnabled={session?.registrationEnabled ?? false}
+    unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
+}
+
+function App() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const sync = () => setHash(location.hash);
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  return /^#\/demo(?:\/|$)/.test(hash) ? <Workspace demo /> : <AccountWorkspace hash={hash} />;
 }
 
 export default App;
