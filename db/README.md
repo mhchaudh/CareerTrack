@@ -1,0 +1,85 @@
+# PostgreSQL setup
+
+The preview uses sample data. Set up PostgreSQL if you want to work on the backend or run the database tests.
+
+## Local development
+
+Install the PostgreSQL command-line tools (`psql` and `pg_isready`), then run this from the project folder. The password here is just for the local container.
+
+```sh
+docker network create careertrack-dev
+docker run -d --name careertrack-postgres --network careertrack-dev \
+  -p 127.0.0.1:5432:5432 -v careertrack-dev-data:/var/lib/postgresql/data \
+  -e POSTGRES_DB=careertrack_dev -e POSTGRES_PASSWORD=local-postgres-only postgres:17-alpine
+
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGDATABASE=careertrack_dev
+export PGPASSWORD=local-postgres-only
+until pg_isready -q; do sleep 1; done
+./db/migrate.sh
+psql -X
+```
+
+At the `psql` prompt, create the role the app will log in as. Pick a password when prompted.
+
+```sql
+CREATE ROLE careertrack_app LOGIN;
+\password careertrack_app
+\q
+```
+
+Back in your shell, grant the app role access.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime_role=careertrack_app -f db/runtime-grants.sql
+
+# Run this if you plan to run the database tests.
+CAREERTRACK_ENV=development ./db/seed.sh
+
+unset PGPASSWORD
+```
+
+Copy `.env.example` to `.env`. Replace `chosen-dev-password` with the password you picked for `careertrack_app`. URL-encode any special characters in the password.
+
+```dotenv
+CAREERTRACK_ENV=development
+DATABASE_SSLMODE=disable
+DATABASE_URL=postgresql://careertrack_app:chosen-dev-password@careertrack-postgres:5432/careertrack_dev
+```
+
+```sh
+docker build -t careertrack .
+docker run --rm --network careertrack-dev --env-file .env \
+  -p 127.0.0.1:3000:3000 careertrack
+```
+
+With the app running, check the connection from another terminal.
+
+```sh
+curl -fsS http://localhost:3000/api/ready
+```
+
+`/api/health` tells you if the server is up. `/api/ready` also checks that the app can connect to PostgreSQL, that migrations have run, and that the app role enforces row-level security. Expect HTTP 503 from `/api/ready` if you launch the preview without a database.
+
+## Neon and Render
+
+1. Use the **direct** Neon hostname and the database owner's credentials for migrations. Set `PGHOST`, `PGDATABASE`, and `PGUSER` from Neon and supply the password through your local PostgreSQL credentials. Set `PGSSLMODE=verify-full` and point `PGSSLROOTCERT` at your system CA bundle. On Debian that's `/etc/ssl/certs/ca-certificates.crt`.
+2. Run `./db/migrate.sh`. Create `careertrack_app`, set its password, and run the grant command as shown above. Use a separate login with no table ownership, superuser access, or `BYPASSRLS`.
+3. In Render, set `DATABASE_URL` to the direct Neon URL for `careertrack_app` and set the health check path to `/api/ready`. Run new migrations before restarting the app.
+
+The app verifies the certificate and hostname even if the Neon URL says `sslmode=require`. The Docker image already has a CA bundle. Set `DATABASE_SSL_ROOT_CERT` if you need to use a different one. Keep `DATABASE_SSLMODE=disable` for local development with `CAREERTRACK_ENV=development`.
+
+For TLS errors, see [Neon's connection guide](https://neon.com/docs/connect/connection-errors) or the [libpq TLS docs](https://www.postgresql.org/docs/17/libpq-ssl.html).
+
+## Migrations and tests
+
+`./db/migrate.sh` uses your PostgreSQL connection settings. It applies new files in number order, wraps each one in a transaction, and records what ran. An advisory lock keeps two runs from applying the same migration. For schema changes, add the next numbered file.
+
+Pass a trusted server-side user ID to the repository. It sets the row-level security context for that transaction. Interviews, notes, and status history follow the application's ownership. A database trigger writes history when an application is created or its status changes. The app role can read that history. Company details live on the application record.
+
+The seed adds fictional users, applications, interviews, and notes without creating credentials or sessions. Run the tests against a disposable development database after migrating and seeding it. The tests write their own sample records too.
+
+```sh
+docker build --target backend-build --build-arg BUILD_TESTING=ON -t careertrack-db-test .
+docker run --rm --network careertrack-dev --env-file .env careertrack-db-test \
+  ctest --test-dir /build --output-on-failure
+```

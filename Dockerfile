@@ -13,8 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && cmake --install /tmp/drogon/build \
     && rm -rf /tmp/drogon
 
+ARG BUILD_TESTING=OFF
 RUN --mount=type=bind,target=/src \
-    cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release \
+    cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=${BUILD_TESTING} \
     && cmake --build /build --parallel 2
 
 FROM node:22-bookworm-slim AS frontend-build

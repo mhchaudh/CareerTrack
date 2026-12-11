@@ -1,14 +1,16 @@
 # CareerTrack
 
-A small app I’m building to keep track of job applications and interviews. The current version uses sample data.
+I’m building CareerTrack to keep my job applications and interviews in one place. The screens use sample data for now.
 
 ## Run locally
 
-From the project folder, with Docker running:
+Start Docker and run these from the project folder.
 
 ```sh
 docker build -t careertrack .
 docker run --rm -p 127.0.0.1:3000:3000 careertrack
 ```
 
-Open [localhost:3000](http://localhost:3000).
+Open [localhost:3000](http://localhost:3000). You can try the preview without a database.
+
+For local PostgreSQL or Neon, see the [database setup](db/README.md).

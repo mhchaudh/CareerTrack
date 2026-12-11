@@ -1,8 +1,11 @@
+#include "database.h"
+
 #include <drogon/drogon.h>
 
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -37,6 +40,16 @@ int main()
     if (!port)
     {
         std::cerr << "PORT must be an integer from 1 to 65535.\n";
+        return EXIT_FAILURE;
+    }
+
+    try
+    {
+        careertrack::registerDatabaseReadiness(careertrack::connectDatabase());
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
         return EXIT_FAILURE;
     }
 

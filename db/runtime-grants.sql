@@ -1,0 +1,11 @@
+BEGIN;
+GRANT USAGE ON SCHEMA careertrack TO :"runtime_role";
+REVOKE SELECT ON careertrack.users, careertrack.auth_sessions FROM :"runtime_role";
+GRANT SELECT ON careertrack.schema_migrations TO :"runtime_role";
+GRANT SELECT (id, email, display_name, created_at) ON careertrack.users TO :"runtime_role";
+GRANT SELECT (id, user_id, created_at, expires_at, revoked_at) ON careertrack.auth_sessions TO :"runtime_role";
+GRANT SELECT, INSERT ON careertrack.job_applications TO :"runtime_role";
+GRANT UPDATE (status) ON careertrack.job_applications TO :"runtime_role";
+GRANT SELECT ON careertrack.application_status_history TO :"runtime_role";
+GRANT SELECT, INSERT ON careertrack.interviews, careertrack.application_notes TO :"runtime_role";
+COMMIT;
