@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
+import { statusLabels } from "@/features/application-data";
 import { demoApplications } from "@/features/sample-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,13 +61,13 @@ export function AuthPage({ registrationEnabled, unavailable, checking, retry }: 
             <a href="#/demo">Open demo <ArrowRight aria-hidden="true" /></a>
           </Button>
           <div className="mt-8 hidden border-t border-rail-line sm:block">
-            {demoApplications.slice(0, 3).map(({ company, role, status }) => (
-              <div key={company} className="flex items-center justify-between gap-4 border-b border-rail-line py-3">
+            {demoApplications.slice(0, 3).map(({ company_name, role_title, status }) => (
+              <div key={company_name} className="flex items-center justify-between gap-4 border-b border-rail-line py-3">
                 <div className="min-w-0">
-                  <p className="font-semibold">{company}</p>
-                  <p className="text-sm text-rail-muted">{role}</p>
+                  <p className="font-semibold">{company_name}</p>
+                  <p className="text-sm text-rail-muted">{role_title}</p>
                 </div>
-                <span className="shrink-0 text-sm text-rail-muted">{status}</span>
+                <span className="shrink-0 text-sm text-rail-muted">{statusLabels[status]}</span>
               </div>
             ))}
           </div>

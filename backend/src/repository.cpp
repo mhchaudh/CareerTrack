@@ -95,10 +95,20 @@ drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userI
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        R"(SELECT id, company_name, company_website, role_title, job_url, status, applied_on, created_at
+        R"(SELECT id, company_name, company_website, role_title, job_url, status, applied_on, created_at,
+                  location, employment_type, deadline, salary_min, salary_max, currency, source, follow_up_on, notes
            FROM careertrack.job_applications WHERE user_id = $1::uuid
-           ORDER BY applied_on DESC, id)",
+           ORDER BY created_at DESC, id)",
         userId);
+}
+
+drogon::Task<drogon::orm::Result> Repository::findApplication(
+    std::string userId, std::string applicationId) const
+{
+    auto transaction = co_await transactionFor(userId);
+    co_return co_await transaction->execSqlCoro(
+        "SELECT * FROM careertrack.job_applications WHERE user_id = $1::uuid AND id = $2::uuid",
+        userId, applicationId);
 }
 
 drogon::Task<drogon::orm::Result> Repository::listStatusHistory(
@@ -146,14 +156,47 @@ drogon::Task<std::string> Repository::createApplication(
     auto transaction = co_await transactionFor(userId);
     const auto rows = co_await transaction->execSqlCoro(
         R"(INSERT INTO careertrack.job_applications
-               (user_id, company_name, role_title, applied_on, company_website, job_url)
-           VALUES ($1::uuid, $2, $3, $4::date, $5, $6)
+               (user_id, company_name, role_title, applied_on, company_website, job_url, status,
+                location, employment_type, deadline, salary_min, salary_max, currency, source, follow_up_on, notes)
+           VALUES ($1::uuid, $2, $3, $4::date, $5, $6, $7::careertrack.application_status,
+                   $8, $9, $10::date, $11::numeric, $12::numeric, $13, $14, $15::date, $16)
            RETURNING id)",
         userId, application.companyName, application.roleTitle, application.appliedOn,
-        application.companyWebsite, application.jobUrl);
+        application.companyWebsite, application.jobUrl, application.status, application.location,
+        application.employmentType, application.deadline, application.salaryMin, application.salaryMax,
+        application.currency, application.source, application.followUpOn, application.notes);
     auto id = rows[0]["id"].as<std::string>();
     co_await CommitAwaiter(std::move(transaction));
     co_return id;
+}
+
+drogon::Task<bool> Repository::updateApplication(
+    std::string userId, std::string applicationId, NewApplication application) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.job_applications SET
+               company_name = $3, role_title = $4, applied_on = $5::date, job_url = $6,
+               status = $7::careertrack.application_status, location = $8, employment_type = $9,
+               deadline = $10::date, salary_min = $11::numeric, salary_max = $12::numeric,
+               currency = $13, source = $14, follow_up_on = $15::date, notes = $16
+           WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id)",
+        userId, applicationId, application.companyName, application.roleTitle, application.appliedOn,
+        application.jobUrl, application.status, application.location, application.employmentType,
+        application.deadline, application.salaryMin, application.salaryMax, application.currency,
+        application.source, application.followUpOn, application.notes);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::deleteApplication(std::string userId, std::string applicationId) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        "DELETE FROM careertrack.job_applications WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id",
+        userId, applicationId);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
 }
 
 drogon::Task<bool> Repository::updateStatus(

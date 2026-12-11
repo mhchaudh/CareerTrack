@@ -3,6 +3,7 @@
 #include <drogon/orm/DbClient.h>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace careertrack
 {
@@ -15,5 +16,6 @@ struct AuthenticatedUser
 
 drogon::Task<std::optional<AuthenticatedUser>> authenticatedUser(
     drogon::orm::DbClientPtr database, drogon::HttpRequestPtr request);
+bool validWriteOrigin(const drogon::HttpRequestPtr& request, std::string_view origin);
 void registerAuth(drogon::orm::DbClientPtr database);
 }

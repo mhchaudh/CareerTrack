@@ -14,7 +14,7 @@ add_library(careertrack_database backend/src/database.cpp backend/src/repository
 target_include_directories(careertrack_database PUBLIC backend/src)
 target_link_libraries(careertrack_database PUBLIC Drogon::Drogon PRIVATE PostgreSQL::PostgreSQL)
 
-add_executable(careertrack backend/src/main.cpp backend/src/auth.cpp)
+add_executable(careertrack backend/src/main.cpp backend/src/auth.cpp backend/src/applications.cpp)
 target_include_directories(careertrack PRIVATE ${SODIUM_INCLUDE_DIR})
 target_link_libraries(careertrack PRIVATE careertrack_database ${SODIUM_LIBRARY})
 

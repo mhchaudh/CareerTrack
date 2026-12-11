@@ -182,8 +182,7 @@ class Auth
             co_return json(k200OK, body);
         }
 
-        if (origin_.empty() || request->getHeader("origin") != origin_ ||
-            request->getHeader("x-careertrack-csrf") != "1")
+        if (!validWriteOrigin(request, origin_))
             co_return failure(k403Forbidden);
 
         if (path == "/api/auth/logout")
@@ -279,6 +278,12 @@ drogon::Task<std::optional<AuthenticatedUser>> authenticatedUser(
     const auto row = rows[0];
     co_return AuthenticatedUser{
         row["id"].as<std::string>(), row["email"].as<std::string>(), row["display_name"].as<std::string>()};
+}
+
+bool validWriteOrigin(const drogon::HttpRequestPtr& request, std::string_view origin)
+{
+    return !origin.empty() && request->getHeader("origin") == origin &&
+        request->getHeader("x-careertrack-csrf") == "1";
 }
 
 void registerAuth(drogon::orm::DbClientPtr database)

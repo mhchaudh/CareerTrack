@@ -14,10 +14,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ApplicationsPage } from "@/features/applications";
+import { ApplicationsPage, type ApplicationActions } from "@/features/applications";
 import { InterviewList, Overview } from "@/features/overview";
 import { SettingsPage } from "@/features/settings";
-import { demoApplications, type DemoApplication } from "@/features/sample-data";
+import { demoApplications } from "@/features/sample-data";
+import { applicationRequest, type Application } from "@/features/application-data";
 import { AuthPage } from "@/features/auth";
 import { authRequest, useSession } from "@/lib/session";
 import { useApiHealth, type ApiHealth } from "@/lib/api-health";
@@ -143,7 +144,38 @@ function MobileNavigation({ section, health, base }: { section: Section; health:
 
 function Workspace({ demo = false }: { demo?: boolean }) {
   const base = demo ? "#/demo" : "#";
-  const [applications, setApplications] = useState<DemoApplication[]>(demoApplications);
+  const [applications, setApplications] = useState<Application[]>(demo ? demoApplications : []);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(demo ? "ready" : "loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+
+  useEffect(() => {
+    if (demo) return;
+    const controller = new AbortController();
+    applicationRequest<Application[]>("GET", { signal: controller.signal }).then((rows) => {
+      if (controller.signal.aborted) return;
+      setApplications(rows);
+      setLoadState("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadState("error");
+    });
+    return () => controller.abort();
+  }, [demo, loadAttempt]);
+
+  const actions: ApplicationActions = {
+    async save(input, id) {
+      if (id) {
+        if (!demo) await applicationRequest<void>("PUT", { id, input });
+        setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...input } : row));
+        return;
+      }
+      const created = demo ? { id: crypto.randomUUID() } : await applicationRequest<{ id: string }>("POST", { input });
+      setApplications((rows) => [{ ...input, id: created.id, created_at: new Date().toISOString() }, ...rows]);
+    },
+    async remove(id) {
+      if (!demo) await applicationRequest<void>("DELETE", { id });
+      setApplications((rows) => rows.filter((row) => row.id !== id));
+    },
+  };
   const [logoutError, setLogoutError] = useState(false);
   const section = useSyncExternalStore(subscribeToSection, getSection);
   const health = useApiHealth();
@@ -197,7 +229,7 @@ function Workspace({ demo = false }: { demo?: boolean }) {
               {section.title}
             </h1>
             <div className="flex items-center gap-2 sm:gap-3">
-              <span className="text-[13px] text-muted-foreground">{demo ? "Demo · Changes reset on refresh" : "Sample data"}</span>
+              {demo && <span className="text-[13px] text-muted-foreground">Demo · Changes reset on refresh</span>}
               {demo ? <Button variant="ghost" size="small" asChild><a href="#/login">Exit demo</a></Button> : <>
               <Button variant="ghost" size="small" asChild><a href="#/demo">Demo</a></Button>
               <Button variant="ghost" size="small" onClick={async () => {
@@ -225,14 +257,26 @@ function Workspace({ demo = false }: { demo?: boolean }) {
           </div>
 
           {logoutError && <p role="alert" className="mb-4 text-sm text-destructive">Could not sign out. Try again.</p>}
-          {section.id === "overview" && <Overview base={base} applications={demo ? applications : undefined} />}
-          {section.id === "applications" && <ApplicationsPage applications={applications} onChange={demo ? setApplications : undefined} />}
+          {(section.id === "overview" || section.id === "applications") && loadState === "loading" &&
+            <p role="status" className="text-sm text-muted-foreground">Loading applications…</p>}
+          {(section.id === "overview" || section.id === "applications") && loadState === "error" &&
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-sm text-destructive">Could not load your applications.</p>
+              <Button variant="secondary" size="small" onClick={() => {
+                setLoadState("loading");
+                setLoadAttempt((attempt) => attempt + 1);
+              }}>Retry</Button>
+            </div>}
+          {loadState === "ready" && section.id === "overview" &&
+            <Overview base={base} applications={applications} demo={demo} actions={actions} />}
+          {loadState === "ready" && section.id === "applications" &&
+            <ApplicationsPage applications={applications} actions={actions} />}
           {section.id === "board" && (
             <EmptyState title="No stages yet" description="The application board is still a preview." />
           )}
           {section.id === "interviews" && (
-            <section aria-label="Demo interview schedule" className="max-w-xl">
-              <InterviewList />
+            <section aria-label="Interview schedule" className="max-w-xl">
+              <InterviewList demo={demo} />
             </section>
           )}
           {section.id === "analytics" && (
@@ -247,7 +291,7 @@ function Workspace({ demo = false }: { demo?: boolean }) {
 
 function AccountWorkspace({ hash }: { hash: string }) {
   const { session, unavailable, retry } = useSession();
-  if (session?.user) return <Workspace />;
+  if (session?.user) return <Workspace key={session.user.email} />;
   return <AuthPage key={hash} registrationEnabled={session?.registrationEnabled ?? false}
     unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
 }

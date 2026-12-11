@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Search } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -8,94 +8,141 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { applicationStatuses, type ApplicationStatus, type DemoApplication } from "./sample-data";
+import { employmentLabels, statusLabels, type Application, type ApplicationInput } from "./application-data";
+import { ApplicationForm } from "./application-form";
 
 const statusTones = {
-  Applied: "neutral",
-  Screening: "warning",
-  Interview: "accent",
-  Offer: "positive",
-  Closed: "neutral",
+  saved: "neutral", applied: "neutral", screening: "warning", interview: "accent",
+  offer: "positive", rejected: "neutral", withdrawn: "neutral",
 } as const;
 
-function ApplicationStatusIndicator({ status }: { status: ApplicationStatus }) {
-  return <StatusIndicator tone={statusTones[status]}>{status}</StatusIndicator>;
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+
+function formatDate(date: string | null) {
+  return date ? dateFormat.format(new Date(date + "T00:00:00Z")) : "—";
 }
 
-function ApplicationDetails({ application }: { application: DemoApplication }) {
+export type ApplicationActions = {
+  save: (values: ApplicationInput, id?: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+};
+
+function ApplicationDetails({ application, actions }: { application: Application; actions: ApplicationActions }) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const safeUrl = application.job_url && /^https?:\/\//i.test(application.job_url) ? application.job_url : null;
+  const salary = [application.salary_min, application.salary_max].filter((amount) => amount !== null).join(" – ");
+  const fields = [
+    ["Status", statusLabels[application.status]],
+    ["Location", application.location],
+    ["Employment type", application.employment_type ? employmentLabels[application.employment_type] : null],
+    ["Source", application.source],
+    ["Application date", formatDate(application.applied_on)],
+    ["Deadline", formatDate(application.deadline)],
+    ["Follow-up", formatDate(application.follow_up_on)],
+    ["Salary", salary ? `${application.currency} ${salary}` : null],
+  ];
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    setMode("view");
+    setDeleteError("");
+  }
+
+  async function remove() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await actions.remove(application.id);
+      changeOpen(false);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Could not delete the application.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <button
-          type="button"
-          aria-label={`View application for ${application.company}`}
-          className="group/application w-full cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring"
-        >
-          <span className="block text-[15px] leading-snug font-semibold group-hover/application:text-primary">
-            <span className="underline decoration-border underline-offset-3 group-hover/application:decoration-primary">
-              {application.company}
-            </span>
+        <button type="button" aria-label={`View application for ${application.company_name}, ${application.role_title}`}
+          className="group/application w-full cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring">
+          <span className="block break-words text-[15px] leading-snug font-semibold underline decoration-border underline-offset-3 group-hover/application:text-primary">
+            {application.company_name}
           </span>
-          <span className="block text-sm leading-snug text-muted-foreground">{application.role}</span>
+          <span className="block break-words text-sm leading-snug text-muted-foreground">{application.role_title}</span>
         </button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle className="pr-9">{application.company}</DialogTitle>
-        <DialogDescription>{application.role} · Demo application</DialogDescription>
-        <dl className="mt-5 divide-y divide-border text-sm">
-          <div className="flex items-center justify-between gap-3 py-3">
-            <dt className="text-muted-foreground">Status</dt>
-            <dd><ApplicationStatusIndicator status={application.status} /></dd>
+      <DialogContent className={mode === "edit" ? "max-w-2xl" : undefined}>
+        <DialogTitle className="break-words pr-9">
+          {mode === "delete" ? "Delete application?" : mode === "edit" ? "Edit application" : application.company_name}
+        </DialogTitle>
+        <DialogDescription className="break-words">
+          {mode === "delete" ? `This will permanently remove the ${application.role_title} application at ${application.company_name}.` : application.role_title}
+        </DialogDescription>
+
+        {mode === "edit" && <ApplicationForm initial={application} submitLabel="Save changes"
+          onCancel={() => setMode("view")}
+          onSave={async (values) => { await actions.save(values, application.id); setMode("view"); }} />}
+
+        {mode === "delete" && (
+          <div className="mt-5">
+            {deleteError && <p role="alert" className="mb-3 text-sm text-destructive">{deleteError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" disabled={deleting} onClick={() => setMode("view")}>Cancel</Button>
+              <Button className="bg-destructive text-white hover:bg-destructive/85" disabled={deleting} onClick={remove}>
+                {deleting ? "Deleting…" : "Delete application"}
+              </Button>
+            </div>
           </div>
-          <div className="flex justify-between gap-3 pt-3">
-            <dt className="text-muted-foreground">Applied</dt>
-            <dd><time dateTime={application.appliedOn}>{application.dateLabel}</time></dd>
+        )}
+
+        {mode === "view" && <>
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-4 text-sm">
+            {fields.map(([label, value]) => (
+              <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value ?? "—"}</dd></div>
+            ))}
+            {safeUrl && <div className="col-span-2 min-w-0"><dt className="text-muted-foreground">Job listing</dt>
+              <dd><a className="break-all text-primary underline" href={safeUrl} target="_blank" rel="noreferrer">{safeUrl}</a></dd>
+            </div>}
+            {application.notes && <div className="col-span-2 min-w-0"><dt className="text-muted-foreground">Notes</dt>
+              <dd className="break-words whitespace-pre-wrap">{application.notes}</dd>
+            </div>}
+          </dl>
+          <div className="mt-4 flex justify-between gap-2">
+            <Button variant="ghost" className="text-destructive" onClick={() => setMode("delete")}>Delete</Button>
+            <Button variant="secondary" onClick={() => setMode("edit")}>Edit application</Button>
           </div>
-        </dl>
+        </>}
       </DialogContent>
     </Dialog>
   );
 }
 
-export function ApplicationsTable({ applications, label, onStatusChange }: {
-  applications: DemoApplication[];
+export function ApplicationsTable({ applications, label, actions }: {
+  applications: Application[];
   label: string;
-  onStatusChange?: (application: DemoApplication, status: ApplicationStatus) => void;
+  actions: ApplicationActions;
 }) {
-  if (applications.length === 0) {
-    return (
-      <EmptyState
-        title="No matching applications"
-        description="Try a different company, role, or status."
-      />
-    );
-  }
-
   return (
     <Table aria-label={label} className="table-fixed">
       <TableHeader>
         <TableRow>
           <TableHead>Application</TableHead>
-          <TableHead className="w-24 sm:w-30 xl:w-44">Status</TableHead>
-          <TableHead className="hidden w-19 sm:table-cell xl:w-25">Applied</TableHead>
+          <TableHead className="w-24 sm:w-32 xl:w-44">Status</TableHead>
+          <TableHead className="hidden w-32 sm:table-cell">Applied</TableHead>
+          <TableHead className="hidden w-32 lg:table-cell">Follow-up</TableHead>
         </TableRow>
       </TableHeader>
       <tbody>
         {applications.map((application) => (
-          <TableRow key={application.id ?? application.company} className="hover:bg-muted/50">
-            <TableCell><ApplicationDetails application={application} /></TableCell>
-            <TableCell>{onStatusChange ? (
-              <Dropdown aria-label={`Status for ${application.company}`} value={application.status}
-                onChange={(event) => {
-                  const status = applicationStatuses.find((option) => option === event.currentTarget.value);
-                  if (status) onStatusChange(application, status);
-                }}>
-                {applicationStatuses.map((option) => <option key={option}>{option}</option>)}
-              </Dropdown>
-            ) : <ApplicationStatusIndicator status={application.status} />}</TableCell>
-            <TableCell className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
-              <time dateTime={application.appliedOn}>{application.dateLabel}</time>
-            </TableCell>
+          <TableRow key={application.id} className="hover:bg-muted/50">
+            <TableCell><ApplicationDetails application={application} actions={actions} /></TableCell>
+            <TableCell><StatusIndicator tone={statusTones[application.status]}>{statusLabels[application.status]}</StatusIndicator></TableCell>
+            <TableCell className="hidden text-muted-foreground sm:table-cell">{formatDate(application.applied_on)}</TableCell>
+            <TableCell className="hidden text-muted-foreground lg:table-cell">{formatDate(application.follow_up_on)}</TableCell>
           </TableRow>
         ))}
       </tbody>
@@ -103,84 +150,49 @@ export function ApplicationsTable({ applications, label, onStatusChange }: {
   );
 }
 
-export function ApplicationsPage({ applications, onChange }: {
-  applications: DemoApplication[];
-  onChange?: (applications: DemoApplication[]) => void;
-}) {
+export function ApplicationsPage({ applications, actions }: { applications: Application[]; actions: ApplicationActions }) {
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState("");
   const [adding, setAdding] = useState(false);
   const search = query.trim().toLowerCase();
   const matches = applications.filter((application) => (
-    (status === "all" || application.status === status) &&
-    `${application.company} ${application.role}`.toLowerCase().includes(search)
+    (!status || application.status === status) &&
+    `${application.company_name} ${application.role_title} ${application.location ?? ""}`.toLowerCase().includes(search)
   ));
 
-  function addApplication(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const company = String(form.get("company") ?? "").trim();
-    const role = String(form.get("role") ?? "").trim();
-    if (!company || !role || !onChange) return;
-
-    const now = new Date();
-    onChange([{
-      id: String(applications.length),
-      company,
-      initials: company[0],
-      role,
-      status: "Applied",
-      appliedOn: now.toISOString().slice(0, 10),
-      dateLabel: new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(now),
-    }, ...applications]);
-    setQuery("");
-    setStatus("all");
-    setAdding(false);
-  }
-
   return (
-    <section aria-label="Filter and browse applications" className="min-w-0">
-      <div className="flex flex-col items-stretch gap-2.5 pb-4 sm:flex-row sm:items-center">
-        <div className="relative sm:max-w-72 sm:flex-1">
+    <section aria-label="Job applications" className="min-w-0">
+      <div className="flex flex-wrap items-center gap-3 pb-4">
+        <div className="relative min-w-44 grow sm:max-w-72">
           <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            aria-label="Search applications"
-            placeholder="Search company or role"
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            className="pl-9"
-          />
+          <Input type="search" aria-label="Search applications" placeholder="Search applications"
+            value={query} onChange={(event) => setQuery(event.currentTarget.value)} className="pl-9" />
         </div>
-        <Dropdown
-          aria-label="Filter by status"
-          value={status}
-          onChange={(event) => setStatus(event.currentTarget.value)}
-        >
-          <option value="all">All statuses</option>
-          {applicationStatuses.map((option) => <option key={option}>{option}</option>)}
+        <Dropdown aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Dropdown>
-        <span role="status" className="sm:ml-auto text-sm text-muted-foreground">
+        <span role="status" className="mr-auto text-sm text-muted-foreground sm:ml-auto">
           {matches.length} of {applications.length} applications
         </span>
-        {onChange && (
-          <Dialog open={adding} onOpenChange={setAdding}>
-            <DialogTrigger asChild><Button>Add application</Button></DialogTrigger>
-            <DialogContent>
-              <DialogTitle>Add application</DialogTitle>
-              <DialogDescription>This application stays in the demo until you refresh or exit.</DialogDescription>
-              <form className="mt-4 space-y-3" onSubmit={addApplication}>
-                <label className="block text-sm">Company<Input name="company" required maxLength={200} className="mt-1" /></label>
-                <label className="block text-sm">Role<Input name="role" required maxLength={200} className="mt-1" /></label>
-                <Button type="submit">Add application</Button>
-              </form>
-            </DialogContent>
-          </Dialog>
-        )}
+        <Dialog open={adding} onOpenChange={setAdding}>
+          <DialogTrigger asChild><Button>Add application</Button></DialogTrigger>
+          <DialogContent className="max-w-2xl">
+            <DialogTitle>Add application</DialogTitle>
+            <DialogDescription>Company name and job title are required.</DialogDescription>
+            <ApplicationForm submitLabel="Add application" onCancel={() => setAdding(false)}
+              onSave={async (values) => {
+                await actions.save(values);
+                setQuery("");
+                setStatus("");
+                setAdding(false);
+              }} />
+          </DialogContent>
+        </Dialog>
       </div>
-      <ApplicationsTable applications={matches} label="Demo applications"
-        onStatusChange={onChange && ((application, nextStatus) =>
-          onChange(applications.map((row) => row === application ? { ...row, status: nextStatus } : row)))} />
+      {matches.length ? <ApplicationsTable applications={matches} label="Job applications" actions={actions} /> :
+        <EmptyState title={applications.length ? "No matching applications" : "No applications yet"}
+          description={applications.length ? "Try another search or status." : "Add an application to start tracking your job search."} />}
     </section>
   );
 }

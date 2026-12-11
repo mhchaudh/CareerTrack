@@ -1,11 +1,14 @@
 import { ArrowRight } from "lucide-react";
 
-import { ApplicationsTable } from "./applications";
-import { demoApplications, demoInterviews, demoTotals, type DemoApplication } from "./sample-data";
+import { ApplicationsTable, type ApplicationActions } from "./applications";
+import { demoInterviews } from "./sample-data";
+import type { Application } from "./application-data";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 
-export function InterviewList() {
+export function InterviewList({ demo }: { demo: boolean }) {
+  if (!demo) return <EmptyState title="No interviews scheduled" description="Interview scheduling is not available yet." />;
   return (
     <ul className="divide-y divide-border border-y border-border">
       {demoInterviews.map((interview) => (
@@ -27,14 +30,18 @@ export function InterviewList() {
   );
 }
 
-export function Overview({ base, applications }: { base: string; applications?: DemoApplication[] }) {
-  const rows = applications ?? demoApplications;
-  const totals = applications ? {
-    applications: rows.length,
-    inProgress: rows.filter(({ status }) => status !== "Closed" && status !== "Offer").length,
-    interviews: demoInterviews.length,
-    offers: rows.filter(({ status }) => status === "Offer").length,
-  } : demoTotals;
+export function Overview({ base, applications, demo, actions }: {
+  base: string;
+  applications: Application[];
+  demo: boolean;
+  actions: ApplicationActions;
+}) {
+  const totals = {
+    applications: applications.length,
+    inProgress: applications.filter(({ status }) => ["applied", "screening", "interview"].includes(status)).length,
+    interviews: applications.filter(({ status }) => status === "interview").length,
+    offers: applications.filter(({ status }) => status === "offer").length,
+  };
   return (
     <div className="space-y-6 sm:space-y-9">
       <dl aria-label="Application summary" className="grid grid-cols-[1.18fr_1fr_1fr_.8fr] divide-x divide-border border-y border-border sm:grid-cols-[1.15fr_1fr_1fr_1fr]">
@@ -52,14 +59,15 @@ export function Overview({ base, applications }: { base: string; applications?: 
               <a href={`${base}/applications`}>View all <ArrowRight aria-hidden="true" /></a>
             </Button>
           </header>
-          <ApplicationsTable applications={rows.slice(0, 5)} label="Recent demo applications" />
+          {applications.length ? <ApplicationsTable applications={applications.slice(0, 5)} label="Recent applications" actions={actions} />
+            : <EmptyState title="No applications yet" description="Add your first application to see it here." />}
         </section>
 
         <section aria-labelledby="interviews-title" className="min-w-0 min-[1100px]:border-l min-[1100px]:border-border min-[1100px]:pl-7 xl:pl-9">
           <header className="mb-2 flex min-h-9 items-center">
             <h2 id="interviews-title" className="font-display text-[1.35rem] leading-tight font-medium sm:text-2xl">Upcoming interviews</h2>
           </header>
-          <InterviewList />
+          <InterviewList demo={demo} />
           <Button variant="ghost" size="small" className="mt-1.5 -ml-2.5 text-primary hover:text-primary" asChild>
             <a href={`${base}/interviews`}>View schedule <ArrowRight aria-hidden="true" /></a>
           </Button>

@@ -1,6 +1,6 @@
 # PostgreSQL setup
 
-Sign-in uses PostgreSQL. The workspace still shows sample data after signing in.
+Accounts and signed-in applications use PostgreSQL. The Demo uses temporary sample data.
 
 ## Local development
 
@@ -63,7 +63,7 @@ curl -fsS http://localhost:3000/api/ready
 
 ## Sign-in settings
 
-If you already have a database, run `./db/migrate.sh` and rerun `db/runtime-grants.sql` to apply the auth migration and give the app role access to the new functions.
+If you already have a database, run `./db/migrate.sh` and rerun `db/runtime-grants.sql` to apply new migrations and update the app role. Migration `006_application_management` adds the application fields and maps the old Closed status to Withdrawn, including existing history.
 
 Set `CAREERTRACK_ORIGIN` to the exact address in your browser, without a trailing slash. Use the Vite origin if you access the UI through Vite, and the HTTPS origin on Render. Set `CAREERTRACK_ENV=development` for local HTTP only.
 
@@ -91,4 +91,12 @@ The seed adds fictional users, applications, interviews, and notes without creat
 docker build --target backend-build --build-arg BUILD_TESTING=ON -t careertrack-db-test .
 docker run --rm --network careertrack-dev --env-file .env careertrack-db-test \
   ctest --test-dir /build --output-on-failure
+```
+
+With the app running against a disposable development database, run the HTTP
+CRUD and cross-account tests. The test creates two fictional accounts.
+
+```sh
+CAREERTRACK_ENV=development CAREERTRACK_TEST_ORIGIN=http://localhost:3000 \
+  python3 backend/tests/applications_api_test.py
 ```

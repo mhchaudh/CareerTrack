@@ -1,6 +1,6 @@
 # CareerTrack
 
-I’m building CareerTrack to keep my job applications and interviews in one place. Accounts use PostgreSQL. The workspace still shows sample data. Open the Demo to try it without signing in. Demo changes reset when you refresh.
+I’m building CareerTrack to keep my job applications and interviews in one place. Sign in to save your applications to PostgreSQL. Open the Demo to try the same application tools without an account. Demo changes reset when you refresh.
 
 ## Run locally
 

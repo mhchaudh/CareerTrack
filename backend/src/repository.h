@@ -11,9 +11,19 @@ struct NewApplication
 {
     std::string companyName;
     std::string roleTitle;
-    std::string appliedOn;
+    std::optional<std::string> appliedOn;
     std::optional<std::string> companyWebsite;
     std::optional<std::string> jobUrl;
+    std::string status = "applied";
+    std::optional<std::string> location;
+    std::optional<std::string> employmentType;
+    std::optional<std::string> deadline;
+    std::optional<std::string> salaryMin;
+    std::optional<std::string> salaryMax;
+    std::optional<std::string> currency;
+    std::optional<std::string> source;
+    std::optional<std::string> followUpOn;
+    std::optional<std::string> notes;
 };
 
 struct NewInterview
@@ -33,6 +43,9 @@ class Repository
     drogon::Task<drogon::orm::Result> findUser(std::string userId) const;
     drogon::Task<drogon::orm::Result> listSessions(std::string userId) const;
     drogon::Task<drogon::orm::Result> listApplications(std::string userId) const;
+    drogon::Task<drogon::orm::Result> findApplication(std::string userId, std::string applicationId) const;
+    drogon::Task<bool> updateApplication(std::string userId, std::string applicationId, NewApplication application) const;
+    drogon::Task<bool> deleteApplication(std::string userId, std::string applicationId) const;
     drogon::Task<drogon::orm::Result> listStatusHistory(std::string userId, std::string applicationId) const;
     drogon::Task<drogon::orm::Result> listInterviews(std::string userId, std::string applicationId) const;
     drogon::Task<drogon::orm::Result> listNotes(std::string userId, std::string applicationId) const;
