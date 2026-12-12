@@ -18,10 +18,19 @@ export const demoActivities: Record<string, ApplicationActivity> = {
     recruiter_name: "Robin Hale",
     recruiter_email: "robin@fieldnote.example.test",
     note_entries: [{ id: "demo-note-1", body: "Bring two projects for the portfolio review.", created_at: "2026-12-10T09:00:00Z", updated_at: null }],
-    interviews: [{ id: "demo-interview-1", title: "Portfolio review", starts_at: "2026-12-16T10:00:00", ends_at: null, location: "Video call" }],
+    status_history: [
+      { id: "demo-status-1", previous_status: "applied", new_status: "screening", changed_at: "2026-12-10T10:00:00Z" },
+      { id: "demo-status-2", previous_status: "screening", new_status: "interview", changed_at: "2026-12-11T13:00:00Z" },
+    ],
+    interviews: [
+      { id: "demo-phone-screen", title: "Phone screen", starts_at: "2026-12-11T10:00:00Z", ends_at: null,
+        location: "Phone", created_at: "2026-12-10T10:05:00Z", outcome: "advanced", outcome_recorded_at: "2026-12-11T13:00:00Z" },
+      { id: "demo-interview-1", title: "Portfolio review", starts_at: "2026-12-16T10:00:00", ends_at: null,
+        location: "Video call", created_at: "2026-12-11T14:00:00Z", outcome: null, outcome_recorded_at: null },
+    ],
   },
   "demo-5": {
     ...blankActivity,
-    interviews: [{ id: "demo-interview-2", title: "Technical interview", starts_at: "2026-12-18T14:30:00", ends_at: null, location: null }],
+    interviews: [{ id: "demo-interview-2", title: "Technical interview", starts_at: "2026-12-18T14:30:00", ends_at: null, location: null, created_at: "2026-12-10T10:00:00Z", outcome: null, outcome_recorded_at: null }],
   },
 };

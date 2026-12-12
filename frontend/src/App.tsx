@@ -184,6 +184,16 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   function updateApplication(id: string, changes: Partial<Application>) {
     if (demo) {
       const updated_at = new Date().toISOString();
+      const previousStatus = applications.find((row) => row.id === id)?.status;
+      if (previousStatus && changes.status && changes.status !== previousStatus) {
+        const transition = {
+          id: crypto.randomUUID(), previous_status: previousStatus, new_status: changes.status, changed_at: updated_at,
+        };
+        setActivities((current) => {
+          const activity = current[id] ?? blankActivity;
+          return { ...current, [id]: { ...activity, status_history: [...activity.status_history, transition] } };
+        });
+      }
       setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes, updated_at } : row));
     } else {
       setRemote((previous) => {

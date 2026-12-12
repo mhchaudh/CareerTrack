@@ -222,7 +222,7 @@ Json::Value serializeDetails(const orm::Row& row)
                               "cover_letter_reference"})
         body[field] = row[field].isNull() ? Json::Value() : Json::Value(row[field].as<std::string>());
     Json::Reader reader;
-    for (const auto field : {"note_entries", "interviews", "documents"})
+    for (const auto field : {"status_history", "note_entries", "interviews", "documents"})
     {
         if (!reader.parse(row[field].as<std::string>(), body[field]))
             throw std::runtime_error("Invalid application activity result.");
@@ -326,7 +326,7 @@ Task<HttpResponsePtr> handleDocument(const Repository& repository, const std::st
 
 Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::string& userId,
                                      const HttpRequestPtr& request, const std::string& id,
-                                     std::string_view resource, const std::string& noteId)
+                                     std::string_view resource, const std::string& itemId)
 {
     if (resource == "schedule")
     {
@@ -338,7 +338,7 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
         co_return response(k200OK, body);
     }
     if (request->method() == Delete)
-        co_return changed(co_await repository.deleteNote(userId, id, noteId));
+        co_return changed(co_await repository.deleteNote(userId, id, itemId));
 
     const auto body = request->getJsonObject();
     if (!body || !body->isObject())
@@ -356,17 +356,28 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
     if (resource == "interviews")
         co_return created(co_await repository.addInterview(userId, id, readInterview(*body)));
 
+    if (resource == "interview-outcome")
+    {
+        constexpr std::array outcomes{"completed", "advanced", "rejected", "cancelled", "no-show"};
+        if (!body->isMember("outcome"))
+            co_return failure(k400BadRequest, "Provide an interview outcome or null to clear it.");
+        const auto outcome = readText(*body, "outcome", 12);
+        if (outcome && std::ranges::find(outcomes, *outcome) == outcomes.end())
+            co_return failure(k400BadRequest, "Choose a valid interview outcome.");
+        co_return changed(co_await repository.updateInterviewOutcome(userId, id, itemId, outcome));
+    }
+
     const auto note = readText(*body, "body", 10000);
     if (!note)
         co_return failure(k400BadRequest, "Enter a note before saving.");
-    if (noteId.empty())
+    if (itemId.empty())
         co_return created(co_await repository.addNote(userId, id, *note));
-    co_return changed(co_await repository.updateNote(userId, id, noteId, *note));
+    co_return changed(co_await repository.updateNote(userId, id, itemId, *note));
 }
 
 Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string& origin,
                              const HttpRequestPtr& request, std::string id,
-                             std::string_view resource = {}, std::string noteId = {})
+                             std::string_view resource = {}, std::string itemId = {})
 {
     if (!database)
         co_return failure(k503ServiceUnavailable, "Applications are temporarily unavailable.");
@@ -380,14 +391,14 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
             co_return failure(k403Forbidden, "Application request was rejected.");
         static const std::regex uuid("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
         if ((!id.empty() && !std::regex_match(id, uuid)) ||
-            (resource == "notes" && !noteId.empty() && !std::regex_match(noteId, uuid)))
+            ((resource == "notes" || resource == "interview-outcome") && !itemId.empty() && !std::regex_match(itemId, uuid)))
             co_return notFound();
 
         Repository repository(database);
         if (resource == "documents")
-            co_return co_await handleDocument(repository, user->id, request, id, noteId);
+            co_return co_await handleDocument(repository, user->id, request, id, itemId);
         if (!resource.empty())
-            co_return co_await handleActivity(repository, user->id, request, id, resource, noteId);
+            co_return co_await handleActivity(repository, user->id, request, id, resource, itemId);
         if (method == Get)
         {
             if (id.empty())
@@ -407,7 +418,7 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
             if (rows.empty())
                 co_return notFound();
             auto application = serializeDetails(rows[0]);
-            application["created_at"] = rows[0]["created_at"].as<std::string>();
+            application["created_at"] = rows[0]["created_at_iso"].as<std::string>();
             application["updated_at"] = rows[0]["updated_at"].isNull() ? application["created_at"]
                 : Json::Value(rows[0]["updated_at"].as<std::string>());
             co_return response(k200OK, application);
@@ -466,6 +477,10 @@ void registerApplications(orm::DbClientPtr database)
         [database, origin](HttpRequestPtr request, std::string id, std::string noteId) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "notes", std::move(noteId));
         }, {Put, Delete});
+    app().registerHandler("/api/applications/{1}/interviews/{2}/outcome",
+        [database, origin](HttpRequestPtr request, std::string id, std::string interviewId) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, std::move(id), "interview-outcome", std::move(interviewId));
+        }, {Put});
     app().registerHandler("/api/applications/{1}/documents/{2}",
         [database, origin](HttpRequestPtr request, std::string id, std::string kind) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "documents", std::move(kind));

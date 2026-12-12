@@ -82,6 +82,28 @@ void verifyDatabase()
             history[0]["new_status"].as<std::string>() == "screening",
         "A change must record exactly one transition.");
 
+    {
+        auto transaction = client->newTransaction();
+        transaction->execSqlSync("SELECT set_config('careertrack.user_id', $1, true)", rowan);
+        transaction->execSqlSync(
+            "UPDATE careertrack.job_applications SET status = 'offer' WHERE id = $1::uuid",
+            application);
+        const auto pendingHistory = transaction->execSqlSync(
+            R"(SELECT new_status FROM careertrack.application_status_history
+               WHERE application_id = $1::uuid ORDER BY changed_at DESC, id)",
+            application);
+        require(pendingHistory.size() == 3 && pendingHistory[0]["new_status"].as<std::string>() == "offer",
+            "The status change and history must be visible inside the same transaction.");
+        transaction->rollback();
+    }
+    const auto rolledBack = sync_wait(repository.findApplication(rowan, application));
+    require(rolledBack[0]["status"].as<std::string>() == "screening" &&
+            sync_wait(repository.listStatusHistory(rowan, application)).size() == 2,
+        "Rolling back a status change must also roll back its history.");
+    require(sync_wait(repository.findApplication(morgan, application)).empty() &&
+            sync_wait(repository.listStatusHistory(morgan, application)).empty(),
+        "A different owner could read the application timeline.");
+
     require(sync_wait(repository.addNote(rowan, application, "Aster's first conversation.")).has_value(),
         "The owner could not add a note containing an apostrophe.");
     require(sync_wait(repository.listNotes(rowan, application))[0]["body"].as<std::string>() ==

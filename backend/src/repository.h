@@ -84,6 +84,8 @@ class Repository
     drogon::Task<bool> updateNote(std::string userId, std::string applicationId, std::string noteId, std::string body) const;
     drogon::Task<bool> deleteNote(std::string userId, std::string applicationId, std::string noteId) const;
     drogon::Task<bool> updateStatus(std::string userId, std::string applicationId, std::string status) const;
+    drogon::Task<bool> updateInterviewOutcome(std::string userId, std::string applicationId,
+        std::string interviewId, std::optional<std::string> outcome) const;
     drogon::Task<std::optional<std::string>> addInterview(
         std::string userId, std::string applicationId, NewInterview interview) const;
     drogon::Task<std::optional<std::string>> addNote(

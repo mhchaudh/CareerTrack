@@ -6,10 +6,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Dropdown } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import {
-  applicationRequest, dateTimeFormat, detailFields, documentKinds, documentPath, employmentLabels, formatDate, statusLabels, uploadDocument,
+  applicationRequest, dateTimeFormat, detailFields, documentKinds, documentPath, employmentLabels, formatDate, interviewOutcomeLabels, statusLabels, uploadDocument,
   type Application, type ApplicationActivity, type ApplicationDetails, type ApplicationStatus,
-  type InterviewInput, type Note, type DocumentKind,
+  type Interview, type InterviewInput, type InterviewOutcome, type Note, type DocumentKind,
 } from "./application-data";
+import { ApplicationTimeline } from "./application-timeline";
 import { ApplicationForm } from "./application-form";
 import type { ApplicationActions } from "./applications";
 
@@ -139,11 +140,23 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
   const demo = demoActivity !== undefined;
   const [liveActivity, setLiveActivity] = useState(initialActivity);
   const [editing, setEditing] = useState(false);
+  const [activityError, setActivityError] = useState(false);
   const activity = demoActivity ?? liveActivity;
 
   function updateActivity(update: (current: ApplicationActivity) => ApplicationActivity) {
     if (demo) updateDemoActivity(id, update);
     else setLiveActivity(update);
+  }
+
+  async function refreshTimeline() {
+    if (demo) return;
+    try {
+      const { status_history, interviews } = await applicationRequest<ApplicationActivity>("GET", { id });
+      updateActivity((current) => ({ ...current, status_history, interviews }));
+      setActivityError(false);
+    } catch {
+      setActivityError(true);
+    }
   }
 
   async function saveDetails(form: FormData) {
@@ -177,9 +190,25 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
   async function scheduleInterview(input: InterviewInput) {
     const created = demo ? { id: crypto.randomUUID() } :
       await applicationRequest<{ id: string }>("POST", { id, resource: "interviews", input });
-    updateActivity((current) => ({
-      ...current, interviews: [...current.interviews, { ...input, id: created.id }],
-    }));
+    const interview: Interview = {
+      ...input, id: created.id, created_at: new Date().toISOString(), outcome: null, outcome_recorded_at: null,
+    };
+    updateActivity((current) => ({ ...current, interviews: [...current.interviews, interview] }));
+    await refreshTimeline();
+  }
+
+  async function saveInterviewOutcome(interview: Interview, outcome: InterviewOutcome | null) {
+    if (!demo) await applicationRequest<void>("PUT", {
+      id, resource: `interviews/${encodeURIComponent(interview.id)}/outcome`, input: { outcome },
+    });
+    if (outcome !== interview.outcome) {
+      const recordedAt = outcome ? new Date().toISOString() : null;
+      updateActivity((current) => ({
+        ...current, interviews: current.interviews.map((entry) =>
+          entry.id === interview.id ? { ...entry, outcome, outcome_recorded_at: recordedAt } : entry),
+      }));
+    }
+    await refreshTimeline();
   }
 
   async function saveDocument(kind: DocumentKind, form: FormData) {
@@ -234,11 +263,18 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
               <DialogTitle>Edit application</DialogTitle>
               <DialogDescription>{company_name} · {role_title}</DialogDescription>
               <ApplicationForm initial={application} submitLabel="Save changes" onCancel={() => setEditing(false)}
-                onSave={async (input) => { await actions.save(input, id); setEditing(false); }} />
+                onSave={async (input) => {
+                  await actions.save(input, id);
+                  await refreshTimeline();
+                  setEditing(false);
+                }} />
             </DialogContent>
           </Dialog>
           <ActionDialog label="Update status" description="Change the current stage of this application."
-            onSave={(form) => actions.patch(id, "status", { status: value(form, "status") as ApplicationStatus })}>
+            onSave={async (form) => {
+              await actions.patch(id, "status", { status: value(form, "status") as ApplicationStatus });
+              await refreshTimeline();
+            }}>
             <label className="block text-sm">Current status
               <Dropdown className="mt-1 w-full" name="status" defaultValue={application.status}>
                 {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -268,6 +304,15 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
               <Fact label="Follow-up date">{formatDate(application.follow_up_on)}</Fact>
               <Fact label="Job listing">{safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="text-primary underline">Open listing</a> : null}</Fact>
             </dl>
+          </section>
+
+          <section aria-labelledby="activity-timeline">
+            <h3 id="activity-timeline" className="border-b border-border pb-2 font-display text-xl">Activity timeline</h3>
+            {activityError && <div className="mt-3 flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-destructive">Could not refresh the timeline.</p>
+              <Button variant="secondary" size="small" onClick={refreshTimeline}>Retry</Button>
+            </div>}
+            <ApplicationTimeline application={application} history={activity.status_history} interviews={activity.interviews} />
           </section>
 
             <section aria-labelledby="job-description">
@@ -385,6 +430,19 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
                       <time className="text-muted-foreground" dateTime={interview.starts_at}>{dateTimeFormat.format(new Date(interview.starts_at))}</time>
                       {interview.ends_at && <p className="text-muted-foreground">Ends <time dateTime={interview.ends_at}>{dateTimeFormat.format(new Date(interview.ends_at))}</time></p>}
                       {interview.location && <p>{interview.location}</p>}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {interview.outcome && <span className="font-medium">{interviewOutcomeLabels[interview.outcome]}</span>}
+                        <ActionDialog label={interview.outcome ? "Edit outcome" : "Record outcome"} title="Interview outcome"
+                          description={interview.title} onSave={(form) =>
+                            saveInterviewOutcome(interview, (value(form, "outcome") || null) as InterviewOutcome | null)}>
+                          <label className="block text-sm">Outcome
+                            <Dropdown className="mt-1 w-full" aria-label="Outcome" name="outcome" defaultValue={interview.outcome ?? ""}>
+                              <option value="">No outcome recorded</option>
+                              {Object.entries(interviewOutcomeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                            </Dropdown>
+                          </label>
+                        </ActionDialog>
+                      </div>
                     </li>
                   ))}
                 </ul>

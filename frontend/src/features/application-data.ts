@@ -46,14 +46,32 @@ export type ApplicationDetails = Record<(typeof detailFields)[number][0], string
 
 export type Note = { id: string; body: string; created_at: string; updated_at: string | null };
 export type InterviewInput = { title: string; starts_at: string; ends_at: string | null; location: string | null };
-export type Interview = InterviewInput & { id: string };
-export type ScheduleEntry = Interview & { application_id: string; company_name: string };
+export const interviewOutcomeLabels = {
+  completed: "Completed", advanced: "Advanced", rejected: "Rejected", cancelled: "Cancelled", "no-show": "No show",
+} as const;
+
+export type InterviewOutcome = keyof typeof interviewOutcomeLabels;
+export type Interview = InterviewInput & {
+  id: string;
+  created_at: string;
+  outcome: InterviewOutcome | null;
+  outcome_recorded_at: string | null;
+};
+export type ScheduleEntry = InterviewInput & { id: string; application_id: string; company_name: string };
+
+export type StatusChange = {
+  id: string;
+  previous_status: ApplicationStatus | null;
+  new_status: ApplicationStatus;
+  changed_at: string;
+};
 
 export const documentKinds = { resume: "Résumé", "cover-letter": "Cover letter" } as const;
 export type DocumentKind = keyof typeof documentKinds;
 export type ApplicationDocument = { filename: string; size: number; uploaded_at: string; localFile?: File };
 
 export type ApplicationActivity = ApplicationDetails & {
+  status_history: StatusChange[];
   note_entries: Note[];
   interviews: Interview[];
   documents: Partial<Record<DocumentKind, ApplicationDocument>>;
@@ -63,7 +81,7 @@ export type ApplicationActivity = ApplicationDetails & {
 
 export const blankActivity: ApplicationActivity = {
   job_description: null, recruiter_name: null, recruiter_email: null,
-  note_entries: [], interviews: [], documents: {},
+  status_history: [], note_entries: [], interviews: [], documents: {},
 };
 
 export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });

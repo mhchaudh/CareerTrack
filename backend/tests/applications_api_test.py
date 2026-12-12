@@ -73,6 +73,8 @@ class ApplicationApiTest(unittest.TestCase):
             first, _ = self.request("GET", resource, 200, cookie=owner)
             self.assertEqual({key: first[key] for key in payload}, payload)
             self.assertNotIn("user_id", first)
+            self.assertEqual([(h["previous_status"], h["new_status"]) for h in first["status_history"]],
+                             [(None, "applied")])
 
             rows, _ = self.request("GET", collection, 200, cookie=other)
             self.assertEqual(rows, [])
@@ -86,6 +88,14 @@ class ApplicationApiTest(unittest.TestCase):
             self.request("PUT", resource, 204, cookie=owner, data=updated)
             updated_row, _ = self.request("GET", resource, 200, cookie=owner)
             self.assertEqual({key: updated_row[key] for key in updated}, updated)
+            self.request("PUT", resource + "/status", 204, cookie=owner, data={"status": "offer"})
+            self.request("PUT", resource + "/status", 204, cookie=owner, data={"status": "offer"})
+            self.request("PUT", resource, 400, cookie=owner, data={**updated, "status": "rejected", "currency": None})
+            final, _ = self.request("GET", resource, 200, cookie=owner)
+            self.assertEqual(final["status"], "offer")
+            self.assertEqual([(h["previous_status"], h["new_status"]) for h in final["status_history"]],
+                             [(None, "applied"), ("applied", "interview"), ("interview", "offer")])
+            self.assertTrue(all(h["changed_at"] for h in final["status_history"]))
         finally:
             self.request("DELETE", resource, 204, cookie=owner)
         self.request("GET", resource, 404, cookie=owner)
@@ -142,6 +152,12 @@ class ApplicationApiTest(unittest.TestCase):
             self.request("POST", application + "/interviews", 400, cookie=owner,
                          data={**interview, "ends_at": interview["starts_at"]})
             scheduled, _ = self.request("POST", application + "/interviews", 201, cookie=owner, data=interview)
+            outcome_url = f"{application}/interviews/{scheduled['id']}/outcome"
+            self.request("PUT", outcome_url, 404, cookie=other, data={"outcome": "advanced"})
+            self.request("PUT", f"{second_application}/interviews/{scheduled['id']}/outcome",
+                         404, cookie=owner, data={"outcome": "advanced"})
+            self.request("PUT", outcome_url, 400, cookie=owner, data={"outcome": "invalid"})
+            self.request("PUT", outcome_url, 204, cookie=owner, data={"outcome": "advanced"})
             self.request("GET", application, 404, cookie=other)
             after, _ = self.request("GET", application, 200, cookie=owner)
             self.assertEqual({key: after[key] for key in details}, details)
@@ -152,6 +168,9 @@ class ApplicationApiTest(unittest.TestCase):
             self.assertEqual(edited["created_at"], original["created_at"])
             self.assertIsNotNone(edited["updated_at"])
             self.assertEqual(after["interviews"][0]["id"], scheduled["id"])
+            self.assertEqual(after["interviews"][0]["outcome"], "advanced")
+            self.assertIsNotNone(after["interviews"][0]["created_at"])
+            self.assertIsNotNone(after["interviews"][0]["outcome_recorded_at"])
 
             schedule, _ = self.request("GET", "/api/interviews", 200, cookie=owner)
             self.assertEqual([entry["application_id"] for entry in schedule], [first["id"]])

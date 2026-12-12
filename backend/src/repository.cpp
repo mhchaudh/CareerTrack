@@ -140,7 +140,12 @@ drogon::Task<drogon::orm::Result> Repository::findApplication(
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        R"(SELECT a.*,
+        R"(SELECT a.*, to_jsonb(a.created_at) #>> '{}' AS created_at_iso,
+                  COALESCE((
+                      SELECT jsonb_agg(jsonb_build_object('id', h.id, 'previous_status', h.previous_status,
+                          'new_status', h.new_status, 'changed_at', h.changed_at) ORDER BY h.changed_at, h.id)
+                      FROM careertrack.application_status_history h WHERE h.application_id = a.id
+                  ), '[]') AS status_history,
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body,
                           'created_at', n.created_at, 'updated_at', n.updated_at) ORDER BY n.created_at DESC, n.id)
@@ -148,7 +153,8 @@ drogon::Task<drogon::orm::Result> Repository::findApplication(
                   ), '[]') AS note_entries,
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('id', i.id, 'title', i.title, 'starts_at', i.starts_at,
-                          'ends_at', i.ends_at, 'location', i.location) ORDER BY i.starts_at, i.id)
+                          'ends_at', i.ends_at, 'location', i.location, 'created_at', i.created_at,
+                          'outcome', i.outcome, 'outcome_recorded_at', i.outcome_recorded_at) ORDER BY i.starts_at, i.id)
                       FROM careertrack.interviews i WHERE i.application_id = a.id
                   ), '[]') AS interviews,
                   COALESCE((
@@ -353,6 +359,20 @@ drogon::Task<bool> Repository::updateStatus(
            WHERE user_id = $1::uuid AND id = $2::uuid
            RETURNING id)",
         userId, applicationId, status);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
+}
+
+drogon::Task<bool> Repository::updateInterviewOutcome(
+    std::string userId, std::string applicationId, std::string interviewId, std::optional<std::string> outcome) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.interviews i SET outcome = $4
+           FROM careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND i.application_id = a.id
+             AND i.id = $3::uuid RETURNING i.id)",
+        userId, applicationId, interviewId, outcome);
     co_await CommitAwaiter(std::move(transaction));
     co_return !rows.empty();
 }
