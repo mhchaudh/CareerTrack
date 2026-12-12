@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: careertrack
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/ready
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: CAREERTRACK_ENV
+        value: production
+      - key: DATABASE_SSLMODE
+        value: verify-full
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: CAREERTRACK_INVITATION_CODE
+        sync: false

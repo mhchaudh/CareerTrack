@@ -16,6 +16,7 @@ struct AuthenticatedUser
 
 drogon::Task<std::optional<AuthenticatedUser>> authenticatedUser(
     drogon::orm::DbClientPtr database, drogon::HttpRequestPtr request);
+std::string configuredOrigin();
 bool validWriteOrigin(const drogon::HttpRequestPtr& request, std::string_view origin);
 void registerAuth(drogon::orm::DbClientPtr database);
 }

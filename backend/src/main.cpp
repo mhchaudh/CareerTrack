@@ -36,8 +36,21 @@ std::optional<std::uint16_t> listenPort()
 }
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--migrate")
+    {
+        try
+        {
+            careertrack::runStartupMigrations();
+        }
+        catch (const std::exception& error)
+        {
+            std::cerr << error.what() << '\n';
+        }
+        return EXIT_FAILURE;
+    }
+
     const auto port = listenPort();
     if (!port)
     {
@@ -69,6 +82,18 @@ int main()
             auto response = drogon::HttpResponse::newHttpJsonResponse(health);
             response->addHeader("Cache-Control", "no-store");
             respond(response);
+        },
+        {drogon::Get});
+
+    // Mirror the workspace routes, leaving API and asset paths to Drogon.
+    app.registerHandlerViaRegex(
+        R"(^/(?:overview|applications(?:/[0-9a-fA-F-]{36})?|board|interviews|analytics|settings|login|register|demo(?:/(?:overview|applications(?:/[0-9a-fA-F-]{36})?|board|interviews|analytics|settings))?)/?$)",
+        [](const drogon::HttpRequestPtr& request,
+           std::function<void(const drogon::HttpResponsePtr&)>&& respond) {
+            auto path = request->path();
+            if (path.ends_with('/'))
+                path.pop_back();
+            respond(drogon::HttpResponse::newRedirectionResponse("/#" + path, drogon::k302Found));
         },
         {drogon::Get});
 

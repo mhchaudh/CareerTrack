@@ -5,8 +5,9 @@ import { Input } from "@/components/ui/input";
 
 import { authRequest } from "@/lib/session";
 
-export function AuthPage({ registrationEnabled, unavailable, checking, retry }: {
+export function AuthPage({ registrationEnabled, invitationRequired, unavailable, checking, retry }: {
   registrationEnabled: boolean;
+  invitationRequired: boolean;
   unavailable: boolean;
   checking: boolean;
   retry: () => void;
@@ -69,6 +70,9 @@ export function AuthPage({ registrationEnabled, unavailable, checking, retry }: 
               {registering && <label className="block text-sm">Name<Input name="displayName" autoComplete="name" required maxLength={120} className="mt-1" /></label>}
               <label className="block text-sm">Email<Input name="email" type="email" autoComplete="username" required maxLength={254} className="mt-1" /></label>
               <label className="block text-sm">Password<Input name="password" type="password" autoComplete={registering ? "new-password" : "current-password"} required minLength={registering ? 12 : undefined} maxLength={128} className="mt-1" /></label>
+              {registering && invitationRequired && <label className="block text-sm">Invitation code
+                <Input name="invitationCode" type="password" autoComplete="off" required maxLength={128} className="mt-1" />
+              </label>}
               <Button type="submit" className="w-full">{pending ? "Please wait…" : registering ? "Create account" : "Sign in"}</Button>
             </fieldset>
           </form>

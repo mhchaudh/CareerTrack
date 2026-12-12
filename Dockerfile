@@ -30,16 +30,19 @@ RUN npm ci && npm run build && rm -rf node_modules
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libjsoncpp25 libpq5 libsodium23 libssl3 libstdc++6 libuuid1 zlib1g \
+    ca-certificates libjsoncpp25 libpq5 libsodium23 libssl3 libstdc++6 libuuid1 postgresql-client-15 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=backend-build /build/careertrack ./careertrack
 COPY --from=frontend-build /build/dist ./public
-RUN mkdir -p /app/uploads/tmp && chown -R 10001:10001 /app/uploads
+COPY db/migrate.sh db/runtime-grants.sql db/startup-migrate.sh db/start-container.sh ./db/
+COPY db/migrations/ ./db/migrations/
+RUN chmod 0555 ./db/*.sh \
+    && mkdir -p /app/uploads/tmp && chown -R 10001:10001 /app/uploads
 
 ENV PORT=3000
 EXPOSE 3000
 USER 10001:10001
 
-CMD ["./careertrack"]
+CMD ["./db/start-container.sh"]

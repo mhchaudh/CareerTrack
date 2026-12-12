@@ -385,7 +385,7 @@ function AccountWorkspace({ hash }: { hash: string }) {
   const { session, unavailable, retry } = useSession();
   if (session?.user) return <Workspace hash={hash} key={session.user.email} account={session.user} refreshSession={retry} />;
   return <AuthPage key={hash} registrationEnabled={session?.registrationEnabled ?? false}
-    unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
+    invitationRequired={session?.invitationRequired ?? false} unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
 }
 
 function App() {

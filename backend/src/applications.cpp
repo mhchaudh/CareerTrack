@@ -546,8 +546,7 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
 
 void registerApplications(orm::DbClientPtr database)
 {
-    const auto* configuredOrigin = std::getenv("CAREERTRACK_ORIGIN");
-    const std::string origin = configuredOrigin ? configuredOrigin : "";
+    const auto origin = configuredOrigin();
     app().registerHandler("/api/applications",
         [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, {});

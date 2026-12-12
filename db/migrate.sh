@@ -18,6 +18,11 @@ for file in "${files[@]}"; do
     fi
 done
 
+role_args=()
+if [[ -n ${CAREERTRACK_RUNTIME_ROLE:-} ]]; then
+    role_args=(-v "runtime_role=$CAREERTRACK_RUNTIME_ROLE")
+fi
+
 {
     cat <<'SQL'
 SELECT pg_advisory_lock(hashtext('careertrack.schema_migrations'));
@@ -34,4 +39,10 @@ SQL
         printf '\\if :already_applied\n\\echo Skipping %s\n\\else\n\\echo Applying %s\nBEGIN;\n\\i %s\n' "$version" "$version" "$file"
         printf "INSERT INTO careertrack.schema_migrations (version) VALUES ('%s');\nCOMMIT;\n\\\\endif\n" "$version"
     done
-} | psql -X -v ON_ERROR_STOP=1 "$@"
+    cat <<'SQL'
+\if :{?runtime_role}
+\i runtime-grants.sql
+\endif
+SELECT pg_advisory_unlock(hashtext('careertrack.schema_migrations'));
+SQL
+} | psql -X -v ON_ERROR_STOP=1 "${role_args[@]}" "$@"
