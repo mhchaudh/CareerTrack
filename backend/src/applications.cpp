@@ -109,7 +109,7 @@ ApplicationQuery readApplicationQuery(const HttpRequestPtr& request)
         throw std::invalid_argument("The application date range is reversed.");
     query.source = readText(parameters, "source", 200);
     query.followUp = readText(parameters, "follow_up", 12);
-    constexpr std::array followUpStatuses{"none", "overdue", "today", "upcoming"};
+    constexpr std::array followUpStatuses{"none", "overdue", "today", "upcoming", "completed"};
     if (query.followUp && std::ranges::find(followUpStatuses, *query.followUp) == followUpStatuses.end())
         throw std::invalid_argument("Choose a valid follow-up status.");
     query.asOf = readDate(parameters, "as_of");
@@ -242,7 +242,7 @@ Json::Value serializeDetails(const orm::Row& row)
                               "cover_letter_reference"})
         body[field] = row[field].isNull() ? Json::Value() : Json::Value(row[field].as<std::string>());
     Json::Reader reader;
-    for (const auto field : {"status_history", "note_entries", "interviews", "documents"})
+    for (const auto field : {"status_history", "follow_up_history", "note_entries", "interviews", "documents"})
     {
         if (!reader.parse(row[field].as<std::string>(), body[field]))
             throw std::runtime_error("Invalid application activity result.");
@@ -379,6 +379,18 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
         co_return changed(co_await repository.updateDetails(userId, id, readDetails(*body)));
     if (resource == "status")
         co_return changed(co_await repository.updateStatus(userId, id, readStatus(*body)));
+    if (resource == "complete-follow-up")
+    {
+        const auto date = readDate(*body, "follow_up_on");
+        if (!date)
+            co_return failure(k400BadRequest, "Provide the follow-up date to complete.");
+        const auto completed = co_await repository.completeFollowUp(userId, id, *date);
+        if (!completed)
+            co_return failure(k404NotFound, "Follow-up no longer available. Refresh the application and try again.");
+        Json::Value result;
+        result["follow_up_completed_at"] = *completed;
+        co_return response(k200OK, result);
+    }
     if (resource == "follow-up")
     {
         if (!body->isMember("follow_up_on"))
@@ -444,6 +456,8 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
                 for (const auto& row : rows)
                 {
                     auto application = serialize(row, fields);
+                    application["follow_up_completed_at"] = row["follow_up_completed_at"].isNull()
+                        ? Json::Value() : Json::Value(row["follow_up_completed_at"].as<std::string>());
                     application["created_at"] = row["created_at"].as<std::string>();
                     application["updated_at"] = row["updated_at"].as<std::string>();
                     body.append(std::move(application));
@@ -454,6 +468,8 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
             if (rows.empty())
                 co_return notFound();
             auto application = serializeDetails(rows[0]);
+            application["follow_up_completed_at"] = rows[0]["follow_up_completed_at_iso"].isNull()
+                ? Json::Value() : Json::Value(rows[0]["follow_up_completed_at_iso"].as<std::string>());
             application["created_at"] = rows[0]["created_at_iso"].as<std::string>();
             application["updated_at"] = rows[0]["updated_at"].isNull() ? application["created_at"]
                 : Json::Value(rows[0]["updated_at"].as<std::string>());
@@ -509,6 +525,10 @@ void registerApplications(orm::DbClientPtr database)
                 co_return co_await handle(database, origin, request, std::move(id), resource);
             }, {method});
     }
+    app().registerHandler("/api/applications/{1}/follow-up/complete",
+        [database, origin](HttpRequestPtr request, std::string id) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, std::move(id), "complete-follow-up");
+        }, {Put});
     app().registerHandler("/api/applications/{1}/notes/{2}",
         [database, origin](HttpRequestPtr request, std::string id, std::string noteId) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "notes", std::move(noteId));

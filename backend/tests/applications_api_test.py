@@ -74,6 +74,8 @@ class ApplicationApiTest(unittest.TestCase):
             first, _ = self.request("GET", resource, 200, cookie=owner)
             self.assertEqual({key: first[key] for key in payload}, payload)
             self.assertNotIn("user_id", first)
+            self.assertEqual([entry["kind"] for entry in first["follow_up_history"]], ["set"])
+            self.assertEqual(first["follow_up_history"][0]["changed_at"], first["created_at"])
             self.assertEqual([(h["previous_status"], h["new_status"]) for h in first["status_history"]],
                              [(None, "applied")])
 
@@ -350,6 +352,69 @@ class ApplicationApiTest(unittest.TestCase):
         finally:
             for app in (application, other_app):
                 self.request("DELETE", f"{applications}/{app['id']}", 204, cookie=owner)
+
+
+    def test_follow_up_completion_rescheduling_and_ownership(self):
+        owner, other = self.register(), self.register()
+        collection = "/api/applications"
+        payload = {"company_name": "Follow-up Test", "role_title": "Designer", "status": "applied"}
+        application, _ = self.request("POST", collection, 201, cookie=owner, data=payload)
+        resource = f"{collection}/{application['id']}"
+        follow_up = resource + "/follow-up"
+        complete = follow_up + "/complete"
+        original = {"follow_up_on": "2026-12-12"}
+        rescheduled = {"follow_up_on": "2026-12-16"}
+
+        def matches(state, as_of="2026-12-12", cookie=owner):
+            rows, _ = self.request("GET", f"{collection}?follow_up={state}&as_of={as_of}", 200, cookie=cookie)
+            return [row["id"] for row in rows]
+
+        try:
+            self.request("PUT", complete, 404, data=original, cookie=owner)
+            self.request("PUT", follow_up, 404, data=original, cookie=other)
+            self.request("PUT", follow_up, 204, data=original, cookie=owner)
+            self.assertEqual(matches("today"), [application["id"]])
+            self.assertEqual(matches("upcoming", as_of="2026-12-11"), [application["id"]])
+            self.assertEqual(matches("overdue", as_of="2026-12-13"), [application["id"]])
+            self.assertEqual(matches("today", cookie=other), [])
+
+            self.request("PUT", complete, 404, data=original, cookie=other)
+            self.request("PUT", complete, 403, data=original, cookie=owner, csrf=False)
+            completed, _ = self.request("PUT", complete, 200, data=original, cookie=owner)
+            repeated, _ = self.request("PUT", complete, 200, data=original, cookie=owner)
+            self.assertEqual(completed, repeated)
+            after, _ = self.request("GET", resource, 200, cookie=owner)
+            self.assertEqual(after["follow_up_on"], original["follow_up_on"])
+            self.assertEqual(after["follow_up_completed_at"], completed["follow_up_completed_at"])
+            self.assertEqual(matches("completed"), [application["id"]])
+            self.assertEqual(matches("today"), [])
+            self.assertEqual(matches("overdue", as_of="2026-12-13"), [])
+            self.assertEqual(matches("upcoming", as_of="2026-12-11"), [])
+            self.assertEqual(matches("none"), [])
+
+            self.request("PUT", resource, 204, data={**payload, **original}, cookie=owner)
+            self.assertEqual(matches("completed"), [application["id"]])
+            self.request("PUT", resource, 204, data={**payload, **rescheduled}, cookie=owner)
+            self.assertEqual(matches("completed"), [])
+            self.assertEqual(matches("upcoming"), [application["id"]])
+            self.request("PUT", complete, 404, data=original, cookie=owner)
+            self.request("PUT", complete, 200, data=rescheduled, cookie=owner)
+            self.request("PUT", follow_up, 204, data=rescheduled, cookie=owner)
+            self.assertEqual(matches("upcoming"), [application["id"]])
+            self.request("PUT", follow_up, 204, data={"follow_up_on": None}, cookie=owner)
+            self.assertEqual(matches("none"), [application["id"]])
+            self.request("GET", resource, 404, cookie=other)
+            details, _ = self.request("GET", resource, 200, cookie=owner)
+            history = details["follow_up_history"]
+            self.assertEqual([entry["kind"] for entry in history],
+                             ["set", "completed", "rescheduled", "completed", "reopened", "removed"])
+            self.assertEqual(history[1]["changed_at"], completed["follow_up_completed_at"])
+            self.assertEqual(history[2]["previous_date"], original["follow_up_on"])
+            self.assertEqual(history[2]["follow_up_on"], rescheduled["follow_up_on"])
+            self.assertEqual(history[-1]["previous_date"], rescheduled["follow_up_on"])
+            self.assertIsNone(history[-1]["follow_up_on"])
+        finally:
+            self.request("DELETE", resource, 204, cookie=owner)
 
 
 if __name__ == "__main__":

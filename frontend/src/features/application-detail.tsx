@@ -7,10 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Dropdown } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import {
-  applicationRequest, dateTimeFormat, deleteInterview, detailFields, documentKinds, documentPath, employmentLabels, formatDate, saveInterview, statusLabels, upcomingInterview, uploadDocument,
+  applicationRequest, dateTimeFormat, deleteInterview, detailFields, documentKinds, documentPath, employmentLabels, formatDate, localDate, saveInterview, statusLabels, upcomingInterview, uploadDocument,
   type Application, type ApplicationActivity, type ApplicationDetails, type ApplicationStatus,
   type Interview, type InterviewInput, type Note, type DocumentKind,
 } from "./application-data";
+import { FollowUpIndicator } from "./follow-ups";
 import { InterviewCard, InterviewEditor } from "./interviews";
 import { ApplicationTimeline } from "./application-timeline";
 import { ApplicationForm } from "./application-form";
@@ -45,6 +46,60 @@ function NoteDialog({ note, save }: { note?: Note; save: (body: string, note?: N
   );
 }
 
+function ApplicationFollowUp({ application, actions, refreshTimeline }: {
+  application: Application; actions: ApplicationActions; refreshTimeline: () => Promise<void>;
+}) {
+  const [today] = useState(localDate);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const date = application.follow_up_on;
+
+  async function complete() {
+    if (!date || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await actions.completeFollowUp(application.id, date);
+      await refreshTimeline();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not complete the follow-up.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="application-follow-up" className="border-b border-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id="application-follow-up" className="font-display text-xl">Follow-up</h3>
+          {date ? <FollowUpIndicator application={application} today={today} className="mt-1" />
+            : <p className="mt-1 text-sm text-muted-foreground">No follow-up set.</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {date && !application.follow_up_completed_at &&
+            <Button size="small" variant="secondary" disabled={pending} onClick={complete}>
+              {pending ? "Completing…" : "Mark complete"}
+            </Button>}
+          <ActionDialog disabled={pending} label={date ? "Reschedule" : "Set follow-up"}
+            title={date ? "Reschedule follow-up" : "Set follow-up"}
+            description="Choose a follow-up date. Clear the date to remove the follow-up."
+            onSave={async (form) => {
+              await actions.patch(application.id, "follow-up", { follow_up_on: value(form, "follow_up_on") || null });
+              await refreshTimeline();
+              setError("");
+            }}>
+            <label className="block text-sm">Follow-up date
+              <Input className="mt-1" name="follow_up_on" type="date" min="0001-01-01" max="9999-12-31" defaultValue={date ?? ""} />
+            </label>
+          </ActionDialog>
+        </div>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
+    </section>
+  );
+}
+
 export function ApplicationDetailPage({ application, base, actions, initialActivity, demoActivity, updateDemoActivity }: {
   application: Application;
   base: string;
@@ -69,8 +124,8 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
   async function refreshTimeline() {
     if (demo) return;
     try {
-      const { status_history, interviews } = await applicationRequest<ApplicationActivity>("GET", { id });
-      updateActivity((current) => ({ ...current, status_history, interviews }));
+      const { status_history, follow_up_history, interviews } = await applicationRequest<ApplicationActivity>("GET", { id });
+      updateActivity((current) => ({ ...current, status_history, follow_up_history, interviews }));
       setActivityError(false);
     } catch {
       setActivityError(true);
@@ -189,11 +244,6 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
               </Dropdown>
             </label>
           </ActionDialog>
-          <ActionDialog label="Set follow-up" description="Choose a date to follow up. Clear the date to remove the follow-up."
-            onSave={(form) => actions.patch(id, "follow-up", { follow_up_on: value(form, "follow_up_on") || null })}>
-            <label className="block text-sm">Follow-up date<Input className="mt-1" name="follow_up_on" type="date"
-              min="0001-01-01" max="9999-12-31" defaultValue={application.follow_up_on ?? ""} /></label>
-          </ActionDialog>
           <InterviewEditor onSave={changeInterview} />
         </div>
       </header>
@@ -209,10 +259,11 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
               <Fact label="Application source">{application.source}</Fact>
               <Fact label="Application date">{formatDate(application.applied_on)}</Fact>
               <Fact label="Deadline">{formatDate(application.deadline)}</Fact>
-              <Fact label="Follow-up date">{formatDate(application.follow_up_on)}</Fact>
               <Fact label="Job listing">{safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="text-primary underline">Open listing</a> : null}</Fact>
             </dl>
           </section>
+
+          <ApplicationFollowUp application={application} actions={actions} refreshTimeline={refreshTimeline} />
 
           <section aria-labelledby="activity-timeline">
             <h3 id="activity-timeline" className="border-b border-border pb-2 font-display text-xl">Activity timeline</h3>
@@ -220,7 +271,7 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
               <p role="alert" className="text-sm text-destructive">Could not refresh the timeline.</p>
               <Button variant="secondary" size="small" onClick={refreshTimeline}>Retry</Button>
             </div>}
-            <ApplicationTimeline application={application} history={activity.status_history} interviews={activity.interviews} />
+            <ApplicationTimeline application={application} history={activity.status_history} followUps={activity.follow_up_history} interviews={activity.interviews} />
           </section>
 
             <section aria-labelledby="job-description">

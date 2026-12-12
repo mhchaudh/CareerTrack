@@ -1,13 +1,19 @@
 import {
-  dateTimeFormat, interviewOutcomeLabels, statusLabels,
+  dateTimeFormat, formatDate, interviewOutcomeLabels, statusLabels,
   type Application, type ApplicationActivity,
 } from "./application-data";
 
 type TimelineEntry = { id: string; time: string; title: string; detail?: string };
 
-export function ApplicationTimeline({ application, history, interviews }: {
+const followUpTitles = {
+  set: "Follow-up set", rescheduled: "Follow-up rescheduled", removed: "Follow-up removed",
+  completed: "Follow-up completed", reopened: "Follow-up reopened",
+} as const;
+
+export function ApplicationTimeline({ application, history, followUps, interviews }: {
   application: Application;
   history: ApplicationActivity["status_history"];
+  followUps: ApplicationActivity["follow_up_history"];
   interviews: ApplicationActivity["interviews"];
 }) {
   const firstStatus = history[0];
@@ -25,6 +31,14 @@ export function ApplicationTimeline({ application, history, interviews }: {
         detail: `${statusLabels[change.previous_status]} → ${statusLabels[change.new_status]}`,
       });
     }
+  }
+  for (const change of followUps) {
+    events.push({
+      id: change.id, time: change.changed_at, title: followUpTitles[change.kind],
+      detail: change.kind === "rescheduled"
+        ? `${formatDate(change.previous_date)} → ${formatDate(change.follow_up_on)}`
+        : formatDate(change.follow_up_on ?? change.previous_date),
+    });
   }
   for (const interview of interviews) {
     events.push({

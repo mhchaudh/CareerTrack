@@ -83,6 +83,8 @@ class Repository
         std::string filename, std::string extension, std::vector<char> content) const;
     drogon::Task<bool> deleteDocument(std::string userId, std::string applicationId, std::string kind) const;
     drogon::Task<bool> updateDetails(std::string userId, std::string applicationId, ApplicationDetails details) const;
+    drogon::Task<std::optional<std::string>> completeFollowUp(
+        std::string userId, std::string applicationId, std::string date) const;
     drogon::Task<bool> updateFollowUp(
         std::string userId, std::string applicationId, std::optional<std::string> date) const;
     drogon::Task<bool> updateNote(std::string userId, std::string applicationId, std::string noteId, std::string body) const;

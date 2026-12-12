@@ -27,7 +27,7 @@ export type ApplicationInput = {
   notes: string | null;
 };
 
-export type Application = ApplicationInput & { id: string; created_at: string; updated_at?: string };
+export type Application = ApplicationInput & { id: string; created_at: string; updated_at?: string; follow_up_completed_at?: string | null };
 
 export const blankApplication: ApplicationInput = {
   company_name: "", role_title: "", status: "saved", location: null,
@@ -85,8 +85,17 @@ export const documentKinds = { resume: "Résumé", "cover-letter": "Cover letter
 export type DocumentKind = keyof typeof documentKinds;
 export type ApplicationDocument = { filename: string; size: number; uploaded_at: string; localFile?: File };
 
+export type FollowUpChange = {
+  id: string;
+  kind: "set" | "rescheduled" | "removed" | "completed" | "reopened";
+  previous_date: string | null;
+  follow_up_on: string | null;
+  changed_at: string;
+};
+
 export type ApplicationActivity = ApplicationDetails & {
   status_history: StatusChange[];
+  follow_up_history: FollowUpChange[];
   note_entries: Note[];
   interviews: Interview[];
   documents: Partial<Record<DocumentKind, ApplicationDocument>>;
@@ -101,7 +110,7 @@ export const blankInterview = {
 
 export const blankActivity: ApplicationActivity = {
   job_description: null, recruiter_name: null, recruiter_email: null,
-  status_history: [], note_entries: [], interviews: [], documents: {},
+  status_history: [], follow_up_history: [], note_entries: [], interviews: [], documents: {},
 };
 
 export const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -172,7 +181,7 @@ export const sortLabels = {
 } as const;
 
 export const followUpLabels = {
-  none: "No follow-up", overdue: "Overdue", today: "Due today", upcoming: "Upcoming",
+  none: "No follow-up", overdue: "Overdue", today: "Due today", upcoming: "Upcoming", completed: "Completed",
 } as const;
 
 export const defaultFilters = {
@@ -182,27 +191,32 @@ export const defaultFilters = {
 
 export type ApplicationFilters = typeof defaultFilters;
 
-export function localDate() {
+export function localDate(daysAhead = 0) {
   const now = new Date();
+  if (daysAhead) now.setDate(now.getDate() + daysAhead);
   const parts = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
   return parts.map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+export function followUpState(application: Application, today: string): keyof typeof followUpLabels {
+  const date = application.follow_up_on;
+  if (!date) return "none";
+  if (application.follow_up_completed_at) return "completed";
+  if (date < today) return "overdue";
+  return date === today ? "today" : "upcoming";
 }
 
 export function demoMatches(applications: Application[], filters: ApplicationFilters, today: string) {
   const query = filters.q.trim().toLowerCase();
   const source = filters.source.trim().toLowerCase();
   const matches = applications.filter((row) => {
-    const followUp = row.follow_up_on;
     return (!query || `${row.company_name} ${row.role_title} ${row.location ?? ""}`.toLowerCase().includes(query)) &&
       (!filters.status || row.status === filters.status) &&
       (!filters.employment_type || row.employment_type === filters.employment_type) &&
       (!filters.applied_from || (row.applied_on && row.applied_on >= filters.applied_from)) &&
       (!filters.applied_to || (row.applied_on && row.applied_on <= filters.applied_to)) &&
       (!source || row.source?.toLowerCase() === source) &&
-      (!filters.follow_up || (filters.follow_up === "none" && !followUp) ||
-        (followUp && ((filters.follow_up === "overdue" && followUp < today) ||
-          (filters.follow_up === "today" && followUp === today) ||
-          (filters.follow_up === "upcoming" && followUp > today))));
+      (!filters.follow_up || followUpState(row, today) === filters.follow_up);
   });
   return matches.sort((left, right) => {
     const leftDate = left.applied_on ?? left.created_at.slice(0, 10);

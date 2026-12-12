@@ -21,7 +21,7 @@ import { InterviewList } from "@/features/interviews";
 import { SettingsPage } from "@/features/settings";
 import { ApplicationDetailPage } from "@/features/application-detail";
 import { demoApplications, demoActivities } from "@/features/sample-data";
-import { applicationRequest, ApplicationRequestError, blankActivity, defaultFilters, type Application, type ApplicationActivity, type ApplicationFilters } from "@/features/application-data";
+import { applicationRequest, ApplicationRequestError, blankActivity, defaultFilters, type Application, type ApplicationActivity, type ApplicationFilters, type FollowUpChange } from "@/features/application-data";
 import { AuthPage } from "@/features/auth";
 import { authRequest, useSession } from "@/lib/session";
 import { useApiHealth, type ApiHealth } from "@/lib/api-health";
@@ -136,6 +136,29 @@ function MobileNavigation({ section, health, base }: { section: Section; health:
   );
 }
 
+function applyApplicationChanges<T extends Application>(application: T, changes: Partial<Application>): T {
+  const dateChanged = changes.follow_up_on !== undefined && changes.follow_up_on !== application.follow_up_on;
+  return {
+    ...application, ...changes,
+    follow_up_completed_at: dateChanged ? null
+      : changes.follow_up_completed_at !== undefined ? changes.follow_up_completed_at : application.follow_up_completed_at,
+  };
+}
+
+function demoFollowUpEvent(previous: Application | undefined, next: Application, now: string): FollowUpChange | undefined {
+  const previousDate = previous?.follow_up_on ?? null;
+  const currentDate = next.follow_up_on;
+  let kind: FollowUpChange["kind"];
+  if (currentDate !== previousDate) {
+    kind = !currentDate ? "removed" : previousDate ? "rescheduled" : "set";
+  } else if ((next.follow_up_completed_at ?? null) !== (previous?.follow_up_completed_at ?? null)) {
+    kind = next.follow_up_completed_at ? "completed" : "reopened";
+  } else {
+    return undefined;
+  }
+  return { id: crypto.randomUUID(), kind, previous_date: previousDate, follow_up_on: currentDate, changed_at: now };
+}
+
 function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   const base = demo ? "#/demo" : "#";
   const [applications, setApplications] = useState<Application[]>(demo ? demoApplications : []);
@@ -182,26 +205,36 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
     return () => controller.abort();
   }, [demo, loadsApplications, detail, remoteKey]);
 
-  function updateApplication(id: string, changes: Partial<Application>) {
+  function updateApplication(id: string, changes: Partial<Application>, expectedFollowUp?: string) {
+    const matches = (row: Application) => row.id === id &&
+      (expectedFollowUp === undefined || row.follow_up_on === expectedFollowUp);
     if (demo) {
       const updated_at = new Date().toISOString();
-      const previousStatus = applications.find((row) => row.id === id)?.status;
-      if (previousStatus && changes.status && changes.status !== previousStatus) {
-        const transition = {
-          id: crypto.randomUUID(), previous_status: previousStatus, new_status: changes.status, changed_at: updated_at,
-        };
+      const previous = applications.find(matches);
+      const previousStatus = previous?.status;
+      const transition = previousStatus && changes.status && changes.status !== previousStatus ? {
+        id: crypto.randomUUID(), previous_status: previousStatus, new_status: changes.status, changed_at: updated_at,
+      } : undefined;
+      const followUp = previous && demoFollowUpEvent(previous, applyApplicationChanges(previous, changes), updated_at);
+      if (transition || followUp) {
         setActivities((current) => {
           const activity = current[id] ?? blankActivity;
-          return { ...current, [id]: { ...activity, status_history: [...activity.status_history, transition] } };
+          return {
+            ...current, [id]: {
+              ...activity,
+              status_history: transition ? [...activity.status_history, transition] : activity.status_history,
+              follow_up_history: followUp ? [...activity.follow_up_history, followUp] : activity.follow_up_history,
+            },
+          };
         });
       }
-      setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes, updated_at } : row));
+      setApplications((rows) => rows.map((row) => matches(row) ? applyApplicationChanges(row, { ...changes, updated_at }) : row));
     } else {
       setRemote((previous) => {
-        if (previous?.detail?.id === id)
-          return { ...previous, detail: { ...previous.detail, ...changes } };
+        if (previous?.detail && matches(previous.detail))
+          return { ...previous, detail: applyApplicationChanges(previous.detail, changes) };
         if (previous?.rows)
-          return { ...previous, rows: previous.rows.map((row) => row.id === id ? { ...row, ...changes } : row) };
+          return { ...previous, rows: previous.rows.map((row) => matches(row) ? applyApplicationChanges(row, changes) : row) };
         return previous;
       });
     }
@@ -220,10 +253,24 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
       }
       const created = { ...input, id: crypto.randomUUID(), created_at: new Date().toISOString() };
       setApplications((rows) => [created, ...rows]);
+      const followUp = demoFollowUpEvent(undefined, created, created.created_at);
+      if (followUp) setActivities((current) => ({ ...current, [created.id]: { ...blankActivity, follow_up_history: [followUp] } }));
     },
     async patch(id, resource, changes) {
       if (!demo) await applicationRequest<void>("PUT", { id, resource, input: changes });
-      updateApplication(id, changes);
+      updateApplication(id, resource === "follow-up" ? { ...changes, follow_up_completed_at: null } : changes);
+    },
+    async completeFollowUp(id, date) {
+      if (demo) {
+        const row = applications.find((application) => application.id === id);
+        if (row?.follow_up_on !== date) throw new Error("Follow-up no longer available.");
+        updateApplication(id, { follow_up_completed_at: row.follow_up_completed_at ?? new Date().toISOString() });
+        return;
+      }
+      const completed = await applicationRequest<{ follow_up_completed_at: string }>("PUT", {
+        id, resource: "follow-up/complete", input: { follow_up_on: date },
+      });
+      updateApplication(id, completed, date);
     },
     async remove(id) {
       if (!demo) await applicationRequest<void>("DELETE", { id });

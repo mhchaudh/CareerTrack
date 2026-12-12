@@ -95,7 +95,8 @@ drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userI
 {
     std::string sql = R"(SELECT id, company_name, company_website, role_title, job_url, status,
                   applied_on, created_at, COALESCE(updated_at, created_at) AS updated_at,
-                  location, employment_type, deadline, salary_min, salary_max, currency, source, follow_up_on, notes
+                  location, employment_type, deadline, salary_min, salary_max, currency, source, follow_up_on, notes,
+                  to_jsonb(follow_up_completed_at) #>> '{}' AS follow_up_completed_at
            FROM careertrack.job_applications WHERE user_id = $1::uuid
              AND ($2::text IS NULL OR strpos(lower(concat_ws(' ', company_name, role_title, location)), lower($2)) > 0)
              AND ($3::careertrack.application_status IS NULL OR status = $3)
@@ -105,9 +106,10 @@ drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userI
              AND ($7::text IS NULL OR lower(source) = lower($7))
              AND CASE $8::text
                    WHEN 'none' THEN follow_up_on IS NULL
-                   WHEN 'overdue' THEN follow_up_on < COALESCE($9::date, CURRENT_DATE)
-                   WHEN 'today' THEN follow_up_on = COALESCE($9::date, CURRENT_DATE)
-                   WHEN 'upcoming' THEN follow_up_on > COALESCE($9::date, CURRENT_DATE)
+                   WHEN 'completed' THEN follow_up_completed_at IS NOT NULL
+                   WHEN 'overdue' THEN follow_up_completed_at IS NULL AND follow_up_on < COALESCE($9::date, CURRENT_DATE)
+                   WHEN 'today' THEN follow_up_completed_at IS NULL AND follow_up_on = COALESCE($9::date, CURRENT_DATE)
+                   WHEN 'upcoming' THEN follow_up_completed_at IS NULL AND follow_up_on > COALESCE($9::date, CURRENT_DATE)
                    ELSE true
                  END
            ORDER BY )";
@@ -140,12 +142,17 @@ drogon::Task<drogon::orm::Result> Repository::findApplication(
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        R"(SELECT a.*, to_jsonb(a.created_at) #>> '{}' AS created_at_iso,
+        R"(SELECT a.*, to_jsonb(a.follow_up_completed_at) #>> '{}' AS follow_up_completed_at_iso,
+                  to_jsonb(a.created_at) #>> '{}' AS created_at_iso,
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('id', h.id, 'previous_status', h.previous_status,
                           'new_status', h.new_status, 'changed_at', h.changed_at) ORDER BY h.changed_at, h.id)
                       FROM careertrack.application_status_history h WHERE h.application_id = a.id
                   ), '[]') AS status_history,
+                  COALESCE((
+                      SELECT jsonb_agg(to_jsonb(f) - 'application_id' ORDER BY f.changed_at, f.id)
+                      FROM careertrack.application_follow_up_history f WHERE f.application_id = a.id
+                  ), '[]') AS follow_up_history,
                   COALESCE((
                       SELECT jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body,
                           'created_at', n.created_at, 'updated_at', n.updated_at) ORDER BY n.created_at DESC, n.id)
@@ -308,12 +315,28 @@ drogon::Task<bool> Repository::updateDetails(
     co_return !rows.empty();
 }
 
+drogon::Task<std::optional<std::string>> Repository::completeFollowUp(
+    std::string userId, std::string applicationId, std::string date) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.job_applications
+           SET follow_up_completed_at = COALESCE(follow_up_completed_at, clock_timestamp())
+           WHERE user_id = $1::uuid AND id = $2::uuid AND follow_up_on = $3::date
+           RETURNING to_jsonb(follow_up_completed_at) #>> '{}' AS completed_at)",
+        userId, applicationId, date);
+    co_await CommitAwaiter(std::move(transaction));
+    if (rows.empty())
+        co_return std::nullopt;
+    co_return rows[0]["completed_at"].as<std::string>();
+}
+
 drogon::Task<bool> Repository::updateFollowUp(
     std::string userId, std::string applicationId, std::optional<std::string> date) const
 {
     auto transaction = co_await transactionFor(userId);
     const auto rows = co_await transaction->execSqlCoro(
-        R"(UPDATE careertrack.job_applications SET follow_up_on = $3::date
+        R"(UPDATE careertrack.job_applications SET follow_up_on = $3::date, follow_up_completed_at = NULL
            WHERE user_id = $1::uuid AND id = $2::uuid RETURNING id)",
         userId, applicationId, date);
     co_await CommitAwaiter(std::move(transaction));

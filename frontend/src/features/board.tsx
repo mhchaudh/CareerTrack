@@ -9,22 +9,17 @@ import { createPortal } from "react-dom";
 import { Dropdown } from "@/components/ui/dropdown";
 import { cn } from "@/lib/utils";
 import { applicationHref, formatDate, localDate, statusLabels, type Application } from "./application-data";
+import { FollowUpIndicator } from "./follow-ups";
 import type { ApplicationActions } from "./applications";
 
 const columns = ["saved", "applied", "screening", "interview", "offer", "rejected"] as const;
 type BoardStatus = (typeof columns)[number];
 
 function CardDates({ application, today }: { application: Application; today: string }) {
-  const followUp = application.follow_up_on;
   return (
     <div className="space-y-1 text-xs text-muted-foreground">
       <p>{application.applied_on ? <>Applied <time dateTime={application.applied_on}>{formatDate(application.applied_on)}</time></> : "No application date"}</p>
-      {followUp && (
-        <p className={followUp < today ? "font-medium text-destructive" : followUp === today ? "font-medium text-primary" : undefined}>
-          {followUp < today ? "Follow-up overdue" : followUp === today ? "Follow-up today" : "Follow-up"} ·{" "}
-          <time dateTime={followUp}>{formatDate(followUp)}</time>
-        </p>
-      )}
+      <FollowUpIndicator application={application} today={today} />
     </div>
   );
 }

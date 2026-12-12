@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 import { ApplicationsTable } from "./applications";
-import type { Application, ScheduleEntry } from "./application-data";
+import { localDate, type Application, type ScheduleEntry } from "./application-data";
+import { UpcomingFollowUps } from "./follow-ups";
 import { InterviewList } from "./interviews";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,7 @@ export function Overview({ base, applications, demoSchedule }: {
   applications: Application[];
   demoSchedule?: ScheduleEntry[];
 }) {
+  const [today] = useState(localDate);
   const totals = {
     applications: applications.length,
     inProgress: applications.filter(({ status }) => ["applied", "screening", "interview"].includes(status)).length,
@@ -35,11 +38,13 @@ export function Overview({ base, applications, demoSchedule }: {
               <a href={`${base}/applications`}>View all <ArrowRight aria-hidden="true" /></a>
             </Button>
           </header>
-          {applications.length ? <ApplicationsTable applications={applications.slice(0, 5)} label="Recent applications" base={base} />
+          {applications.length ? <ApplicationsTable applications={applications.slice(0, 5)} label="Recent applications" base={base} today={today} />
             : <EmptyState title="No applications yet" description="Add your first application to see it here." />}
         </section>
 
-        <section aria-labelledby="interviews-title" className="min-w-0 min-[1100px]:border-l min-[1100px]:border-border min-[1100px]:pl-7 xl:pl-9">
+        <div className="min-w-0 space-y-6 min-[1100px]:border-l min-[1100px]:border-border min-[1100px]:pl-7 xl:pl-9">
+          <UpcomingFollowUps applications={applications} base={base} today={today} />
+          <section aria-labelledby="interviews-title">
           <header className="mb-2 flex min-h-9 items-center">
             <h2 id="interviews-title" className="font-display text-[1.35rem] leading-tight font-medium sm:text-2xl">Upcoming interviews</h2>
           </header>
@@ -47,7 +52,8 @@ export function Overview({ base, applications, demoSchedule }: {
           <Button variant="ghost" size="small" className="mt-1.5 -ml-2.5 text-primary hover:text-primary" asChild>
             <a href={`${base}/interviews`}>View schedule <ArrowRight aria-hidden="true" /></a>
           </Button>
-        </section>
+          </section>
+        </div>
       </div>
     </div>
   );

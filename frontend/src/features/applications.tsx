@@ -12,6 +12,7 @@ import {
   applicationHref, careertrackRequest, defaultFilters, demoMatches, employmentLabels, followUpLabels,
   formatDate, localDate, sortLabels, statusLabels, type Application, type ApplicationFilters, type ApplicationInput,
 } from "./application-data";
+import { FollowUpIndicator } from "./follow-ups";
 import { ApplicationForm } from "./application-form";
 
 const statusTones = {
@@ -22,13 +23,15 @@ const statusTones = {
 export type ApplicationActions = {
   save: (values: ApplicationInput, id?: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  completeFollowUp: (id: string, date: string) => Promise<void>;
   patch: (id: string, resource: "status" | "follow-up", changes: Partial<ApplicationInput>) => Promise<void>;
 };
 
-export function ApplicationsTable({ applications, label, base }: {
+export function ApplicationsTable({ applications, label, base, today }: {
   applications: Application[];
   label: string;
   base: string;
+  today: string;
 }) {
   return (
     <Table aria-label={label} className="table-fixed">
@@ -51,10 +54,13 @@ export function ApplicationsTable({ applications, label, base }: {
                 </span>
                 <span className="block break-words text-sm leading-snug text-muted-foreground">{application.role_title}</span>
               </a>
+              <FollowUpIndicator application={application} today={today} className="mt-1 lg:hidden" />
             </TableCell>
             <TableCell><StatusIndicator tone={statusTones[application.status]}>{statusLabels[application.status]}</StatusIndicator></TableCell>
             <TableCell className="hidden text-muted-foreground sm:table-cell">{formatDate(application.applied_on)}</TableCell>
-            <TableCell className="hidden text-muted-foreground lg:table-cell">{formatDate(application.follow_up_on)}</TableCell>
+            <TableCell className="hidden text-muted-foreground lg:table-cell">
+              {application.follow_up_on ? <FollowUpIndicator application={application} today={today} /> : "—"}
+            </TableCell>
           </TableRow>
         ))}
       </tbody>
@@ -171,8 +177,8 @@ export function ApplicationsPage({ demoRows, actions, base, filters, onFiltersCh
             <Input className="mt-1" placeholder="Exact source" value={filters.source} maxLength={200}
               onChange={(event) => change("source", event.currentTarget.value)} />
           </label>
-          <label className="min-w-0 text-sm">Follow-up status
-            <Dropdown className="mt-1 w-full" aria-label="Follow-up status" value={filters.follow_up} onChange={(event) => change("follow_up", event.currentTarget.value)}>
+          <label className="min-w-0 text-sm">Follow-ups
+            <Dropdown className="mt-1 w-full" aria-label="Follow-ups" value={filters.follow_up} onChange={(event) => change("follow_up", event.currentTarget.value)}>
               <option value="">All follow-ups</option>
               {Object.entries(followUpLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </Dropdown>
@@ -208,7 +214,7 @@ export function ApplicationsPage({ demoRows, actions, base, filters, onFiltersCh
         current?.error ? <div className="flex flex-wrap items-center gap-3">
           <p role="alert" className="text-sm text-destructive">{current.error}</p>
           <Button variant="secondary" size="small" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
-        </div> : rows && (rows.length ? <ApplicationsTable applications={rows} label="Job applications" base={base} /> :
+        </div> : rows && (rows.length ? <ApplicationsTable applications={rows} label="Job applications" base={base} today={today} /> :
           <EmptyState title={active.length ? "No matching applications" : "No applications yet"}
             description={active.length ? "Try changing or clearing your filters." : "Add an application to start tracking your job search."} />)}
     </section>

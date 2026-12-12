@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
-export function ActionDialog({ label, title = label, description, submit = "Save", onSave, children, destructive = false }: {
+export function ActionDialog({ label, title = label, description, submit = "Save", onSave, children, destructive = false, disabled = false }: {
   label: string;
   title?: string;
   description: string;
@@ -10,6 +10,7 @@ export function ActionDialog({ label, title = label, description, submit = "Save
   onSave: (data: FormData) => Promise<void>;
   children?: ReactNode;
   destructive?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -38,7 +39,7 @@ export function ActionDialog({ label, title = label, description, submit = "Save
       setOpen(next);
     }}>
       <DialogTrigger asChild>
-        <Button variant={destructive ? "ghost" : "secondary"} size="small" className={destructive ? "text-destructive" : undefined}>
+        <Button disabled={disabled} variant={destructive ? "ghost" : "secondary"} size="small" className={destructive ? "text-destructive" : undefined}>
           {label}
         </Button>
       </DialogTrigger>
