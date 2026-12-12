@@ -357,6 +357,17 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
                                      const HttpRequestPtr& request, const std::string& id,
                                      std::string_view resource, const std::string& itemId)
 {
+    if (resource == "dashboard")
+    {
+        Json::Value parameters;
+        parameters["as_of"] = request->getParameter("as_of");
+        const auto rows = co_await repository.dashboard(userId, readDate(parameters, "as_of"));
+        Json::Value body;
+        Json::Reader reader;
+        if (rows.empty() || !reader.parse(rows[0]["dashboard"].as<std::string>(), body))
+            throw std::runtime_error("Invalid dashboard result.");
+        co_return response(k200OK, body);
+    }
     if (resource == "schedule")
     {
         const auto rows = co_await repository.listInterviews(userId);
@@ -545,6 +556,10 @@ void registerApplications(orm::DbClientPtr database)
         [database, origin](HttpRequestPtr request, std::string id, std::string kind) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "documents", std::move(kind));
         }, {Get, Put, Delete});
+    app().registerHandler("/api/dashboard",
+        [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, {}, "dashboard");
+        }, {Get});
     app().registerHandler("/api/interviews",
         [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, {}, "schedule");

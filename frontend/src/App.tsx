@@ -172,7 +172,7 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   const [filters, setFilters] = useState<ApplicationFilters>(defaultFilters);
   const overview = section.id === "overview";
   const board = section.id === "board";
-  const loadsApplications = overview || board;
+  const loadsApplications = board;
   const detail = section.id === "applications" && detailId ? detailId : undefined;
   const remoteKey = `${detail ?? section.id}:${loadAttempt}`;
   const activeRemote = remote?.key === remoteKey ? remote : undefined;
@@ -363,8 +363,8 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
               <p role="alert" className="text-sm text-destructive">Could not load your applications.</p>
               <Button variant="secondary" size="small" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</Button>
             </div>}
-          {overview && (demo || activeRemote?.rows) &&
-            <Overview base={base} applications={demo ? applications : activeRemote?.rows ?? []} demoSchedule={demoSchedule} />}
+          {overview && <Overview base={base} saveApplication={actions.save} demoRows={demo ? applications : undefined}
+            demoSchedule={demoSchedule} demoActivity={demo ? activities : undefined} />}
           {section.id === "applications" && !detail &&
             <ApplicationsPage demoRows={demo ? applications : undefined} actions={actions} base={base}
               filters={filters} onFiltersChange={setFilters} />}

@@ -91,6 +91,86 @@ drogon::Task<drogon::orm::Result> Repository::listSessions(std::string userId) c
         userId);
 }
 
+drogon::Task<drogon::orm::Result> Repository::dashboard(
+    std::string userId, std::optional<std::string> asOf) const
+{
+    auto transaction = co_await transactionFor(userId);
+    co_return co_await transaction->execSqlCoro(
+        R"(WITH dates AS (
+               SELECT today, date_trunc('week', today::timestamp)::date AS week_start
+               FROM (SELECT COALESCE($2::date, CURRENT_DATE) AS today) d
+           ), owned AS MATERIALIZED (
+               SELECT id, company_name, role_title, status, applied_on, created_at, follow_up_on, follow_up_completed_at
+               FROM careertrack.job_applications WHERE user_id = $1::uuid
+           ), summary AS (
+               SELECT count(*) AS application_count,
+                      count(*) FILTER (WHERE applied_on <= (SELECT today FROM dates)
+                          OR (applied_on IS NULL AND (
+                              status IN ('applied', 'screening', 'interview', 'offer', 'rejected') OR EXISTS (
+                                  SELECT 1 FROM careertrack.application_status_history h
+                                  WHERE h.application_id = owned.id
+                                    AND h.new_status IN ('applied', 'screening', 'interview', 'offer', 'rejected')
+                              )))) AS submitted,
+                      count(*) FILTER (WHERE status IN ('applied', 'screening', 'interview', 'offer')) AS active,
+                      count(*) FILTER (WHERE status = 'applied') AS awaiting_response,
+                      count(*) FILTER (WHERE status = 'offer') AS offers,
+                      count(*) FILTER (WHERE applied_on BETWEEN (SELECT week_start FROM dates) AND (SELECT today FROM dates))
+                          AS submitted_this_week
+               FROM owned
+           ), weeks AS (
+               SELECT week::date AS week_start
+               FROM dates, LATERAL generate_series(
+                   (dates.week_start - 35)::timestamp, dates.week_start::timestamp, interval '1 week'
+               ) AS week
+           ), weekly AS (
+               SELECT w.week_start, count(a.id) AS submitted
+               FROM weeks w LEFT JOIN owned a
+                   ON a.applied_on >= w.week_start AND a.applied_on < w.week_start + 7
+                   AND a.applied_on <= (SELECT today FROM dates)
+               GROUP BY w.week_start
+           ), activity AS (
+               SELECT a.id AS id, a.id AS application_id, a.created_at AS occurred_at,
+                      'created'::text AS kind, NULL::text AS detail FROM owned a
+               UNION ALL
+               SELECT h.id, h.application_id, h.changed_at, 'status', h.new_status::text
+               FROM owned a JOIN careertrack.application_status_history h ON h.application_id = a.id
+               WHERE h.previous_status IS NOT NULL
+               UNION ALL
+               SELECT i.id, i.application_id, i.created_at, 'interview', i.title
+               FROM owned a JOIN careertrack.interviews i ON i.application_id = a.id
+           ), recent AS (
+               SELECT e.*, a.company_name, a.role_title
+               FROM activity e JOIN owned a ON a.id = e.application_id
+               ORDER BY occurred_at DESC, kind, e.id LIMIT 6
+           ), upcoming AS (
+               SELECT i.id, i.application_id, a.company_name, i.title, i.starts_at
+               FROM owned a JOIN careertrack.interviews i ON i.application_id = a.id
+               WHERE i.outcome IS NULL AND COALESCE(i.ends_at, i.starts_at) >= now()
+               ORDER BY i.starts_at, i.id LIMIT 4
+           ), follow_ups AS (
+               SELECT id AS application_id, company_name, role_title, follow_up_on,
+                      follow_up_on < (SELECT today FROM dates) AS overdue,
+                      row_number() OVER (
+                          PARTITION BY follow_up_on < (SELECT today FROM dates) ORDER BY follow_up_on, id
+                      ) AS position
+               FROM owned WHERE follow_up_on IS NOT NULL AND follow_up_completed_at IS NULL
+           )
+           SELECT jsonb_build_object(
+               'as_of', (SELECT today FROM dates),
+               'summary', to_jsonb(summary) || jsonb_build_object(
+                   'interviews', (SELECT count(*) FROM owned a
+                       JOIN careertrack.interviews i ON i.application_id = a.id
+                       WHERE i.outcome IS DISTINCT FROM 'cancelled')),
+               'weekly', (SELECT jsonb_agg(to_jsonb(w) ORDER BY week_start) FROM weekly w),
+               'recent', COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY occurred_at DESC, kind, id) FROM recent r), '[]'),
+               'upcoming_interviews', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY starts_at, id) FROM upcoming i), '[]'),
+               'follow_ups', COALESCE((SELECT jsonb_agg(to_jsonb(f) - 'position' ORDER BY follow_up_on, application_id)
+                                       FROM follow_ups f WHERE position <= 4), '[]')
+           ) AS dashboard
+           FROM summary)",
+        userId, asOf);
+}
+
 drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userId, ApplicationQuery query) const
 {
     std::string sql = R"(SELECT id, company_name, company_website, role_title, job_url, status,

@@ -79,6 +79,8 @@ The app verifies the certificate and hostname even if the Neon URL says `sslmode
 
 For TLS errors, see [Neon's connection guide](https://neon.com/docs/connect/connection-errors) or the [libpq TLS docs](https://www.postgresql.org/docs/17/libpq-ssl.html).
 
+The dashboard uses the application's date for weekly submission counts. An application without a date still counts toward total submissions if it reached Applied, Screening, Interview, Offer, or Rejected. Active applications are in Applied through Offer, and Applied is the awaiting-response stage. The interview count includes recorded rounds other than cancellations.
+
 ## Migrations and tests
 
 `./db/migrate.sh` uses your PostgreSQL connection settings. It applies new files in number order, wraps each one in a transaction, and records what ran. An advisory lock keeps two runs from applying the same migration. For schema changes, add the next numbered file.

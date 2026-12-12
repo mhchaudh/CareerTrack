@@ -81,6 +81,24 @@ function filterValue(key: keyof typeof filterNames, value: string) {
   return value;
 }
 
+export function AddApplication({ onSave }: { onSave: (values: ApplicationInput) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button>Add application</Button></DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogTitle>Add application</DialogTitle>
+        <DialogDescription>Company name and job title are required.</DialogDescription>
+        <ApplicationForm submitLabel="Add application" onCancel={() => setOpen(false)}
+          onSave={async (values) => {
+            await onSave(values);
+            setOpen(false);
+          }} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ApplicationsPage({ demoRows, actions, base, filters, onFiltersChange }: {
   demoRows?: Application[];
   actions: ApplicationActions;
@@ -88,7 +106,6 @@ export function ApplicationsPage({ demoRows, actions, base, filters, onFiltersCh
   filters: ApplicationFilters;
   onFiltersChange: (filters: ApplicationFilters) => void;
 }) {
-  const [adding, setAdding] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [today] = useState(localDate);
@@ -143,20 +160,11 @@ export function ApplicationsPage({ demoRows, actions, base, filters, onFiltersCh
         <Dropdown aria-label="Sort applications" value={filters.sort} onChange={(event) => change("sort", event.currentTarget.value)}>
           {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Dropdown>
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogTrigger asChild><Button>Add application</Button></DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogTitle>Add application</DialogTitle>
-            <DialogDescription>Company name and job title are required.</DialogDescription>
-            <ApplicationForm submitLabel="Add application" onCancel={() => setAdding(false)}
-              onSave={async (values) => {
-                await actions.save(values);
-                onFiltersChange(defaultFilters);
-                setAttempt((attempt) => attempt + 1);
-                setAdding(false);
-              }} />
-          </DialogContent>
-        </Dialog>
+        <AddApplication onSave={async (values) => {
+          await actions.save(values);
+          onFiltersChange(defaultFilters);
+          setAttempt((attempt) => attempt + 1);
+        }} />
       </div>
 
       {filtersOpen && (

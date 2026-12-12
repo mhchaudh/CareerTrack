@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
-import { statusLabels } from "@/features/application-data";
-import { demoApplications } from "@/features/sample-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -45,32 +43,21 @@ export function AuthPage({ registrationEnabled, unavailable, checking, retry }: 
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col justify-center px-4 py-8 sm:px-8 sm:py-12">
-      <div className="mb-6 flex items-center gap-2.5 text-lg font-semibold">
+    <main className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col justify-center px-4 py-8 sm:px-8 sm:py-12">
+      <div className="mb-6 flex items-center gap-2.5 text-xl font-semibold sm:text-2xl">
         <img src="/favicon.png" width="28" height="28" alt="" /> CareerTrack
       </div>
       <div className="grid overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-[1.15fr_1fr]">
-        <section aria-labelledby="demo-title" className="bg-rail p-6 text-rail-foreground sm:p-10 lg:p-12">
+        <section aria-labelledby="demo-title" className="flex flex-col items-start justify-center bg-rail p-6 text-rail-foreground sm:p-10 lg:p-12">
           <h1 id="demo-title" className="max-w-md font-display text-[2.25rem] leading-tight tracking-tight sm:text-5xl">
             Track your job search in one place
           </h1>
           <p className="mt-3 max-w-sm text-rail-muted">
-            Browse sample applications, add your own, and try changing a status. Changes reset when you refresh.
+            Try CareerTrack without an account. Demo changes reset when you refresh.
           </p>
           <Button asChild className="mt-6 bg-rail-foreground text-rail hover:bg-rail-marker focus-visible:outline-rail-marker">
             <a href="#/demo">Open demo <ArrowRight aria-hidden="true" /></a>
           </Button>
-          <div className="mt-8 hidden border-t border-rail-line sm:block">
-            {demoApplications.slice(0, 3).map(({ company_name, role_title, status }) => (
-              <div key={company_name} className="flex items-center justify-between gap-4 border-b border-rail-line py-3">
-                <div className="min-w-0">
-                  <p className="font-semibold">{company_name}</p>
-                  <p className="text-sm text-rail-muted">{role_title}</p>
-                </div>
-                <span className="shrink-0 text-sm text-rail-muted">{statusLabels[status]}</span>
-              </div>
-            ))}
-          </div>
         </section>
 
         <section aria-labelledby="account-title" className="p-6 sm:p-10 lg:p-12">
