@@ -8,6 +8,22 @@ namespace careertrack
 {
 namespace
 {
+// Overview and Analytics share the same submitted cohort.
+constexpr char submittedCohort[] = R"(submitted AS (
+    SELECT a.* FROM owned a
+    WHERE a.status <> 'saved'
+      AND (a.applied_on IS NOT NULL
+        OR (a.applied_on IS NULL AND (
+            a.status IN ('applied', 'screening', 'interview', 'offer', 'rejected') OR EXISTS (
+                SELECT 1 FROM careertrack.application_status_history h
+                WHERE h.application_id = a.id AND (
+                    h.new_status IN ('applied', 'screening', 'interview', 'offer', 'rejected')
+                    OR h.previous_status IN ('applied', 'screening', 'interview', 'offer', 'rejected')
+                )
+            )
+        )))
+))";
+
 using Transaction = std::shared_ptr<drogon::orm::Transaction>;
 
 class CommitAwaiter : public drogon::CallbackAwaiter<bool>
@@ -91,31 +107,135 @@ drogon::Task<drogon::orm::Result> Repository::listSessions(std::string userId) c
         userId);
 }
 
+drogon::Task<drogon::orm::Result> Repository::exportApplications(std::string userId) const
+{
+    auto transaction = co_await transactionFor(userId);
+    co_return co_await transaction->execSqlCoro(R"(
+        SELECT jsonb_build_object('version', 1, 'applications', COALESCE(
+            jsonb_agg((to_jsonb(a) - 'user_id') || jsonb_build_object(
+                'notes_log', COALESCE((SELECT jsonb_agg(to_jsonb(n) - 'application_id' ORDER BY n.created_at, n.id)
+                    FROM careertrack.application_notes n WHERE n.application_id = a.id), '[]'),
+                'interviews', COALESCE((SELECT jsonb_agg(to_jsonb(i) - 'application_id' ORDER BY i.starts_at, i.id)
+                    FROM careertrack.interviews i WHERE i.application_id = a.id), '[]'),
+                'status_history', COALESCE((SELECT jsonb_agg(to_jsonb(h) - 'application_id' ORDER BY h.changed_at, h.id)
+                    FROM careertrack.application_status_history h WHERE h.application_id = a.id), '[]'),
+                'follow_up_history', COALESCE((SELECT jsonb_agg(to_jsonb(f) - 'application_id' ORDER BY f.changed_at, f.id)
+                    FROM careertrack.application_follow_up_history f WHERE f.application_id = a.id), '[]'),
+                'documents', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                        'kind', d.kind, 'filename', d.filename, 'uploaded_at', d.uploaded_at) ORDER BY d.kind)
+                    FROM careertrack.application_documents d WHERE d.application_id = a.id), '[]')
+            ) ORDER BY a.created_at, a.id), '[]')) AS export
+        FROM careertrack.job_applications a WHERE a.user_id = $1::uuid)", userId);
+}
+
+drogon::Task<drogon::orm::Result> Repository::analytics(
+    std::string userId, std::optional<std::string> asOf, std::string timeZone) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto sql = std::string{R"(WITH dates AS (
+               SELECT today, date_trunc('week', today::timestamp) AS week_start,
+                      date_trunc('month', today::timestamp) AS month_start,
+                      COALESCE((SELECT name FROM pg_catalog.pg_timezone_names WHERE name = $3), 'UTC') AS time_zone
+               FROM (SELECT COALESCE($2::date, CURRENT_DATE) AS today) d
+           ), owned AS MATERIALIZED (
+               SELECT id, status, source, applied_on FROM careertrack.job_applications WHERE user_id = $1::uuid
+           ), )"} + submittedCohort + R"(, history AS MATERIALIZED (
+               SELECT a.id AS application_id, h.id, h.changed_at, h.new_status,
+                      CASE WHEN h.id <> r.id OR r.id IS NULL THEN h.previous_status END AS previous_status,
+                      h.new_status IN ('screening', 'interview', 'offer', 'rejected') AS responds,
+                      COALESCE((h.id <> r.id OR r.id IS NULL) AND
+                          h.previous_status IN ('screening', 'interview', 'offer', 'rejected'), false) AS responded_before,
+                      EXISTS (
+                          SELECT 1 FROM careertrack.application_status_history initial
+                          WHERE initial.application_id = a.id AND initial.previous_status IS NULL
+                      ) AS has_initial
+               FROM submitted a
+               LEFT JOIN LATERAL (
+                   SELECT id, changed_at FROM careertrack.application_status_history
+                   WHERE application_id = a.id AND new_status IN ('saved', 'applied')
+                   ORDER BY changed_at DESC, id DESC LIMIT 1
+               ) r ON true
+               JOIN careertrack.application_status_history h ON h.application_id = a.id
+                   AND (r.id IS NULL OR (h.changed_at, h.id) >= (r.changed_at, r.id))
+           ), milestones AS (
+               SELECT application_id,
+                      bool_or(responds OR responded_before) AS responded,
+                      bool_or('interview' IN (previous_status, new_status)) AS interviewed,
+                      bool_or('offer' IN (previous_status, new_status)) AS offered,
+                      bool_or('rejected' IN (previous_status, new_status)) AS rejected,
+                      bool_or(has_initial) AS has_initial
+               FROM history GROUP BY application_id
+           ), first_response AS (
+               SELECT DISTINCT ON (application_id)
+                      application_id, changed_at, previous_status, responds, responded_before
+               FROM history WHERE responds OR responded_before
+               ORDER BY application_id, changed_at, id
+           ), measured AS (
+               SELECT a.*,
+                      COALESCE(m.responded, false) OR a.status IN ('screening', 'interview', 'offer', 'rejected') AS responded,
+                      COALESCE(m.interviewed, false) OR a.status = 'interview' AS interviewed,
+                      COALESCE(m.offered, false) OR a.status = 'offer' AS offered,
+                      COALESCE(m.rejected, false) OR a.status = 'rejected' AS rejected,
+                      COALESCE(m.has_initial, false) AS has_initial,
+                      CASE WHEN m.has_initial AND f.previous_status IS NOT NULL AND f.responds AND NOT f.responded_before
+                           THEN (f.changed_at AT TIME ZONE (SELECT time_zone FROM dates))::date - a.applied_on
+                      END AS response_days
+               FROM submitted a LEFT JOIN milestones m ON m.application_id = a.id
+               LEFT JOIN first_response f ON f.application_id = a.id
+           ), totals AS (
+               SELECT count(*) AS submitted, count(*) FILTER (WHERE responded) AS responses,
+                      count(*) FILTER (WHERE interviewed) AS interviews, count(*) FILTER (WHERE offered) AS offers,
+                      count(*) FILTER (WHERE rejected) AS rejections, count(*) FILTER (WHERE applied_on IS NULL) AS undated,
+                      count(*) FILTER (WHERE NOT has_initial) AS missing_initial_history,
+                      count(*) FILTER (WHERE response_days >= 0) AS response_samples,
+                      round(avg(response_days) FILTER (WHERE response_days >= 0), 1) AS average_response_days
+               FROM measured
+           ), periods AS (
+               SELECT 'week' AS unit, p::date AS start_date, '1 week'::interval AS duration
+               FROM dates, LATERAL generate_series(week_start - interval '7 weeks', week_start, interval '1 week') p
+               UNION ALL
+               SELECT 'month', p::date, '1 month'::interval
+               FROM dates, LATERAL generate_series(month_start - interval '5 months', month_start, interval '1 month') p
+           ), trend AS (
+               SELECT unit, start_date, count(a.id) AS submitted
+               FROM periods p LEFT JOIN submitted a ON a.applied_on >= p.start_date AND a.applied_on < p.start_date + p.duration
+                   AND a.applied_on <= (SELECT today FROM dates)
+               GROUP BY unit, start_date
+           ), distribution AS (
+               SELECT status, count(*) AS count FROM owned GROUP BY status
+           ), sources AS (
+               SELECT min(NULLIF(btrim(source), '')) AS source, count(*) AS submitted,
+                      count(*) FILTER (WHERE responded) AS responses, count(*) FILTER (WHERE interviewed) AS interviews,
+                      count(*) FILTER (WHERE offered) AS offers, count(*) FILTER (WHERE rejected) AS rejections
+               FROM measured GROUP BY lower(NULLIF(btrim(source), ''))
+           )
+           SELECT jsonb_build_object(
+               'totals', to_jsonb(totals),
+               'weekly', (SELECT jsonb_agg(to_jsonb(t) - 'unit' ORDER BY start_date) FROM trend t WHERE unit = 'week'),
+               'monthly', (SELECT jsonb_agg(to_jsonb(t) - 'unit' ORDER BY start_date) FROM trend t WHERE unit = 'month'),
+               'distribution', COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY status) FROM distribution d), '[]'),
+               'sources', COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY submitted DESC, source NULLS LAST) FROM sources s), '[]')
+           ) AS analytics FROM totals)";
+    co_return co_await transaction->execSqlCoro(sql, userId, asOf, timeZone);
+}
+
 drogon::Task<drogon::orm::Result> Repository::dashboard(
     std::string userId, std::optional<std::string> asOf) const
 {
     auto transaction = co_await transactionFor(userId);
-    co_return co_await transaction->execSqlCoro(
-        R"(WITH dates AS (
+    const auto sql = std::string{R"(WITH dates AS (
                SELECT today, date_trunc('week', today::timestamp)::date AS week_start
                FROM (SELECT COALESCE($2::date, CURRENT_DATE) AS today) d
            ), owned AS MATERIALIZED (
                SELECT id, company_name, role_title, status, applied_on, created_at, follow_up_on, follow_up_completed_at
                FROM careertrack.job_applications WHERE user_id = $1::uuid
-           ), summary AS (
+           ), )"} + submittedCohort + R"(, summary AS (
                SELECT count(*) AS application_count,
-                      count(*) FILTER (WHERE applied_on <= (SELECT today FROM dates)
-                          OR (applied_on IS NULL AND (
-                              status IN ('applied', 'screening', 'interview', 'offer', 'rejected') OR EXISTS (
-                                  SELECT 1 FROM careertrack.application_status_history h
-                                  WHERE h.application_id = owned.id
-                                    AND h.new_status IN ('applied', 'screening', 'interview', 'offer', 'rejected')
-                              )))) AS submitted,
+                      (SELECT count(*) FROM submitted) AS submitted,
                       count(*) FILTER (WHERE status IN ('applied', 'screening', 'interview', 'offer')) AS active,
                       count(*) FILTER (WHERE status = 'applied') AS awaiting_response,
                       count(*) FILTER (WHERE status = 'offer') AS offers,
-                      count(*) FILTER (WHERE applied_on BETWEEN (SELECT week_start FROM dates) AND (SELECT today FROM dates))
-                          AS submitted_this_week
+                      (SELECT count(*) FROM submitted WHERE applied_on BETWEEN (SELECT week_start FROM dates) AND (SELECT today FROM dates)) AS submitted_this_week
                FROM owned
            ), weeks AS (
                SELECT week::date AS week_start
@@ -124,7 +244,7 @@ drogon::Task<drogon::orm::Result> Repository::dashboard(
                ) AS week
            ), weekly AS (
                SELECT w.week_start, count(a.id) AS submitted
-               FROM weeks w LEFT JOIN owned a
+               FROM weeks w LEFT JOIN submitted a
                    ON a.applied_on >= w.week_start AND a.applied_on < w.week_start + 7
                    AND a.applied_on <= (SELECT today FROM dates)
                GROUP BY w.week_start
@@ -167,8 +287,8 @@ drogon::Task<drogon::orm::Result> Repository::dashboard(
                'follow_ups', COALESCE((SELECT jsonb_agg(to_jsonb(f) - 'position' ORDER BY follow_up_on, application_id)
                                        FROM follow_ups f WHERE position <= 4), '[]')
            ) AS dashboard
-           FROM summary)",
-        userId, asOf);
+           FROM summary)";
+    co_return co_await transaction->execSqlCoro(sql, userId, asOf);
 }
 
 drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userId, ApplicationQuery query) const

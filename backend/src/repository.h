@@ -69,6 +69,8 @@ class Repository
 
     drogon::Task<drogon::orm::Result> findUser(std::string userId) const;
     drogon::Task<drogon::orm::Result> listSessions(std::string userId) const;
+    drogon::Task<drogon::orm::Result> analytics(std::string userId, std::optional<std::string> asOf, std::string timeZone) const;
+    drogon::Task<drogon::orm::Result> exportApplications(std::string userId) const;
     drogon::Task<drogon::orm::Result> dashboard(std::string userId, std::optional<std::string> asOf) const;
     drogon::Task<drogon::orm::Result> listApplications(std::string userId, ApplicationQuery query = {}) const;
     drogon::Task<drogon::orm::Result> findApplication(std::string userId, std::string applicationId) const;

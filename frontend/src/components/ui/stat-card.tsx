@@ -1,4 +1,4 @@
-export function StatCard({ label, value, note }: { label: string; value: number; note?: string }) {
+export function StatCard({ label, value, note }: { label: string; value: number | string; note?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 bg-background px-3 py-3 sm:px-5 sm:py-4">
       <dt className="text-sm leading-tight text-muted-foreground">{label}</dt>

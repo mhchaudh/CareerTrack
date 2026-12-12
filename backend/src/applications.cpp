@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <regex>
@@ -357,6 +358,34 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
                                      const HttpRequestPtr& request, const std::string& id,
                                      std::string_view resource, const std::string& itemId)
 {
+    if (resource == "export")
+    {
+        const auto rows = co_await repository.exportApplications(userId);
+        auto download = HttpResponse::newHttpResponse();
+        download->setContentTypeCode(CT_APPLICATION_JSON);
+        download->addHeader("Cache-Control", "no-store");
+        download->addHeader("Content-Disposition", "attachment; filename=careertrack-applications.json");
+        download->setBody(rows[0]["export"].as<std::string>());
+        co_return download;
+    }
+    if (resource == "analytics")
+    {
+        Json::Value parameters;
+        parameters["as_of"] = request->getParameter("as_of");
+        parameters["time_zone"] = request->getParameter("time_zone");
+        const auto rows = co_await repository.analytics(userId, readDate(parameters, "as_of"),
+            readText(parameters, "time_zone", 100).value_or("UTC"));
+        Json::Value body;
+        Json::Reader reader;
+        if (rows.empty() || !reader.parse(rows[0]["analytics"].as<std::string>(), body))
+            throw std::runtime_error("Invalid analytics result.");
+        const auto& totals = body["totals"];
+        const double submitted = totals["submitted"].asDouble();
+        for (const auto key : {"responses", "interviews", "offers", "rejections"})
+            body["rates"][key] = submitted == 0 ? Json::Value() :
+                Json::Value(std::round(totals[key].asDouble() * 1000.0 / submitted) / 10.0);
+        co_return response(k200OK, body);
+    }
     if (resource == "dashboard")
     {
         Json::Value parameters;
@@ -556,6 +585,14 @@ void registerApplications(orm::DbClientPtr database)
         [database, origin](HttpRequestPtr request, std::string id, std::string kind) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "documents", std::move(kind));
         }, {Get, Put, Delete});
+    app().registerHandler("/api/account/export",
+        [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, {}, "export");
+        }, {Get});
+    app().registerHandler("/api/analytics",
+        [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, {}, "analytics");
+        }, {Get});
     app().registerHandler("/api/dashboard",
         [database, origin](HttpRequestPtr request) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, {}, "dashboard");

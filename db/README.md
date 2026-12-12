@@ -69,6 +69,14 @@ Set `CAREERTRACK_ORIGIN` to the exact address in your browser, without a trailin
 
 Sessions last seven days. Signing out revokes the current session. Passwords must be 12–128 bytes and are hashed with libsodium Argon2id. Auth writes require the configured origin and a custom header. Login limits are per server process.
 
+## Account settings
+
+Apply migration `014_account_settings` and rerun `db/runtime-grants.sql` before starting the new app version. The migration adds narrowly scoped account functions and changes how verified logins create sessions.
+
+Changing a password requires the current password. The password update and revocation of other sessions happen in one transaction. The session used to change the password remains active. Account deletion requires the current password and the confirmation text `DELETE`. PostgreSQL removes the account, its sessions, and its applications with their interviews, notes, status history, follow-up history, and attachments through cascading foreign keys in the same transaction.
+
+The JSON export includes application fields, notes, interviews, both histories, and attachment filenames and metadata. Download the actual résumé or cover letter from the application detail page. Theme preference is saved in the browser.
+
 ## Neon and Render
 
 1. Use the **direct** Neon hostname and the database owner's credentials for migrations. Set `PGHOST`, `PGDATABASE`, and `PGUSER` from Neon and supply the password through your local PostgreSQL credentials. Set `PGSSLMODE=verify-full` and point `PGSSLROOTCERT` at your system CA bundle. On Debian that's `/etc/ssl/certs/ca-certificates.crt`.
@@ -79,7 +87,27 @@ The app verifies the certificate and hostname even if the Neon URL says `sslmode
 
 For TLS errors, see [Neon's connection guide](https://neon.com/docs/connect/connection-errors) or the [libpq TLS docs](https://www.postgresql.org/docs/17/libpq-ssl.html).
 
-The dashboard uses the application's date for weekly submission counts. An application without a date still counts toward total submissions if it reached Applied, Screening, Interview, Offer, or Rejected. Active applications are in Applied through Offer, and Applied is the awaiting-response stage. The interview count includes recorded rounds other than cancellations.
+## Analytics
+
+Overview and Analytics count a submission when the application is currently outside Saved and has an application date. If the date is missing, the current status or status history must show Applied, Screening, Interview, Offer, or Rejected. An undated Withdrawn application needs that evidence too. Future-dated submissions count toward the total immediately and appear in date-based charts once their date arrives.
+
+| Metric | Definition |
+| --- | --- |
+| Total submitted | Number of applications that meet the submission rule above. |
+| Response rate | Submitted applications recorded in Screening, Interview, Offer, or Rejected at least once, divided by total submitted. |
+| Interview conversion | Submitted applications recorded in Interview at least once, divided by total submitted. |
+| Offer rate | Submitted applications recorded in Offer at least once, divided by total submitted. |
+| Rejection rate | Submitted applications recorded in Rejected at least once, divided by total submitted. |
+| Average time to first response | Average calendar days from the application date to the first recorded transition into a response status. The denominator is the number of submitted applications with an application date, an initial history entry, and a first response recorded as a transition from a known non-response status on or after the application date. |
+| Submissions per week and month | Count of dated submissions in each of the latest eight Monday-start weeks or six calendar months, including the current partial period. Empty periods count as zero. |
+| Current status distribution | Count of all tracked applications by current status, including Saved and Withdrawn. |
+| Outcomes by source | Submitted count and the four outcome counts per source, using the same rules as the rates. Source names are grouped without regard to capitalization and blank sources appear together. |
+
+Milestone rates and response timing use the current status and history since the most recent entry into Saved or Applied. Returning to either status starts a new attempt for Analytics. Later stages such as Rejected can preserve an Interview milestone from the same attempt. One application can count toward multiple rates. Missing history can leave earlier milestones unknown. For example, an Offer counts as a response and an offer. Interview conversion still requires an Interview status.
+
+Response timing uses the browser’s time zone to turn the status timestamp into a calendar date. That timestamp measures when the status was saved in CareerTrack. An application created directly in a response status has evidence of a response but no observed response transition. Undated submissions can count toward rates and source outcomes. Rates with zero submissions and timing with zero eligible samples appear as a dash.
+
+On Overview, active applications are in Applied through Offer, and Applied is the awaiting-response stage. Its interview count includes recorded rounds other than cancellations.
 
 ## Migrations and tests
 

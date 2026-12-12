@@ -128,7 +128,7 @@ void registerDatabaseReadiness(drogon::orm::DbClientPtr client)
 
             client->execSqlAsync(
                 R"(SELECT NOT (rolsuper OR rolbypassrls) AND EXISTS (
-                       SELECT 1 FROM careertrack.schema_migrations WHERE version = '013_follow_up_history'
+                       SELECT 1 FROM careertrack.schema_migrations WHERE version = '014_account_settings'
                    ) AS ready
                    FROM pg_catalog.pg_roles WHERE rolname = current_user)",
                 [send](const drogon::orm::Result& rows) {

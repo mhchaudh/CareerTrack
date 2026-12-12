@@ -16,8 +16,10 @@ GRANT UPDATE (body, updated_at) ON careertrack.application_notes TO :"runtime_ro
 GRANT DELETE ON careertrack.application_notes TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON careertrack.application_documents TO :"runtime_role";
 GRANT UPDATE (filename, extension, content, uploaded_at) ON careertrack.application_documents TO :"runtime_role";
+REVOKE EXECUTE ON FUNCTION careertrack.start_session(uuid, text, text) FROM :"runtime_role";
 GRANT EXECUTE ON FUNCTION careertrack.password_account(text),
     careertrack.register_account(text, text, text, text, text),
-    careertrack.start_session(uuid, text, text), careertrack.session_account(text),
+    careertrack.start_verified_session(uuid, text, text, text), careertrack.session_account(text),
+    careertrack.rename_account(text, text), careertrack.update_account_credentials(text, text, text),
     careertrack.revoke_session(text) TO :"runtime_role";
 COMMIT;

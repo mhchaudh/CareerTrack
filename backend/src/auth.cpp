@@ -120,6 +120,18 @@ bool validEmail(const std::string& email)
         email.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.!#$%&'*+-/=?^_`{|}~@") == std::string::npos;
 }
 
+bool validPassword(const std::string& password, std::size_t minimum = 1)
+{
+    return password.size() >= minimum && password.size() <= 128 &&
+        password.find('\0') == std::string::npos;
+}
+
+bool validName(const std::string& name)
+{
+    return name.size() <= 120 && name.find_first_not_of(" \t\r\n") != std::string::npos &&
+        name.find('\0') == std::string::npos;
+}
+
 class LoginLimit
 {
   public:
@@ -201,10 +213,12 @@ class Auth
         if (!body || !body->isObject())
             co_return failure(k400BadRequest);
 
+        if (path.starts_with("/api/auth/account/"))
+            co_return co_await updateAccount(request, *body);
+
         const auto email = normalizedEmail(field(*body, "email"));
         const auto password = field(*body, "password");
-        if (!validEmail(email) || password.empty() || password.size() > 128 ||
-            password.find('\0') != std::string::npos)
+        if (!validEmail(email) || !validPassword(password))
             co_return failure(k400BadRequest);
         if (!limit_.allow(request->peerAddr().toIp(), email))
             co_return failure(k429TooManyRequests);
@@ -217,9 +231,7 @@ class Auth
         if (registering)
         {
             const auto name = field(*body, "displayName");
-            if (password.size() < 12 || name.empty() || name.size() > 120 ||
-                name.find_first_not_of(" \t\r\n") == std::string::npos ||
-                name.find('\0') != std::string::npos)
+            if (!validPassword(password, 12) || !validName(name))
                 co_return failure(k400BadRequest);
 
             std::string hash;
@@ -251,13 +263,74 @@ class Auth
                     co_return failure(k401Unauthorized);
             }
 
-            co_await database_->execSqlCoro("SELECT careertrack.start_session($1::uuid, $2, $3)",
-                rows[0]["id"].as<std::string>(), tokenDigest, sessionDigest(request));
+            const auto started = co_await database_->execSqlCoro(
+                "SELECT careertrack.start_verified_session($1::uuid, $2, $3, $4) AS ok",
+                rows[0]["id"].as<std::string>(), hash, tokenDigest, sessionDigest(request));
+            if (!started[0]["ok"].as<bool>())
+                co_return failure(k401Unauthorized);
         }
         co_return setSession(token);
     }
 
   private:
+    Task<HttpResponsePtr> updateAccount(const HttpRequestPtr& request, const Json::Value& body)
+    {
+        const auto account = co_await authenticatedUser(database_, request);
+        if (!account)
+            co_return failure(k401Unauthorized);
+        const auto token = *sessionDigest(request);
+        if (request->path() == "/api/auth/account/profile")
+        {
+            auto name = field(body, "displayName");
+            if (!validName(name))
+                co_return failure(k400BadRequest);
+            name = name.substr(name.find_first_not_of(" \t\r\n"),
+                name.find_last_not_of(" \t\r\n") - name.find_first_not_of(" \t\r\n") + 1);
+            const auto result = co_await database_->execSqlCoro(
+                "SELECT careertrack.rename_account($1, $2) AS ok", token, name);
+            if (!result[0]["ok"].as<bool>())
+                co_return failure(k401Unauthorized);
+            Json::Value profile;
+            profile["email"] = account->email;
+            profile["displayName"] = name;
+            co_return json(k200OK, profile);
+        }
+
+        const bool deleting = request->path() == "/api/auth/account/delete";
+        const auto current = field(body, "currentPassword");
+        const auto next = field(body, "newPassword");
+        if (!validPassword(current) ||
+            (deleting ? field(body, "confirmation") != "DELETE" : !validPassword(next, 12)))
+            co_return failure(k400BadRequest);
+        if (!limit_.allow(request->peerAddr().toIp(), account->email))
+            co_return failure(k429TooManyRequests);
+        const auto rows = co_await database_->execSqlCoro(
+            "SELECT * FROM careertrack.password_account($1)", account->email);
+        if (rows.empty() || rows[0]["id"].as<std::string>() != account->id)
+            co_return failure(k401Unauthorized);
+        const auto hash = rows[0]["password_hash"].as<std::string>();
+        std::optional<std::string> replacement;
+        {
+            if (!argon_.try_acquire())
+                co_return failure(k429TooManyRequests);
+            const auto release = [](auto* semaphore) { semaphore->release(); };
+            std::unique_ptr<std::counting_semaphore<2>, decltype(release)> guard(&argon_, release);
+            if (crypto_pwhash_str_verify(hash.c_str(), current.data(), current.size()) != 0)
+                co_return failure(k401Unauthorized);
+            if (!deleting)
+                replacement = passwordHash(next);
+        }
+        const auto result = co_await database_->execSqlCoro(
+            "SELECT careertrack.update_account_credentials($1, $2, $3) AS ok", token, hash, replacement);
+        if (!result[0]["ok"].as<bool>())
+            co_return failure(k401Unauthorized);
+        if (deleting)
+            co_return setSession("");
+        Json::Value success;
+        success["ok"] = true;
+        co_return json(k200OK, success);
+    }
+
     orm::DbClientPtr database_;
     std::string origin_;
     std::string dummy_;
@@ -303,7 +376,8 @@ void registerAuth(drogon::orm::DbClientPtr database)
         }
     };
     app().registerHandler("/api/auth/session", decltype(handler)(handler), {Get});
-    for (const auto path : {"/api/auth/login", "/api/auth/register", "/api/auth/logout"})
+    for (const auto path : {"/api/auth/login", "/api/auth/register", "/api/auth/logout",
+                            "/api/auth/account/profile", "/api/auth/account/password", "/api/auth/account/delete"})
         app().registerHandler(path, decltype(handler)(handler), {Post});
 }
 }

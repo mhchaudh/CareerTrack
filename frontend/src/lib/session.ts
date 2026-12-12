@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 
+export type Account = { email: string; displayName: string };
+
 type Session = {
   registrationEnabled: boolean;
-  user?: { email: string; displayName: string };
+  user?: Account;
 };
 
-export async function authRequest(action: "login" | "register" | "logout", fields = {}) {
+export async function authRequest(action: "login" | "register" | "logout" | "account/profile" | "account/password" | "account/delete", fields = {}) {
   return fetch(`/api/auth/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CareerTrack-CSRF": "1" },

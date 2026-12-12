@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   BriefcaseBusiness,
   CalendarDays,
@@ -23,10 +23,10 @@ import { ApplicationDetailPage } from "@/features/application-detail";
 import { demoApplications, demoActivities } from "@/features/sample-data";
 import { applicationRequest, ApplicationRequestError, blankActivity, defaultFilters, type Application, type ApplicationActivity, type ApplicationFilters, type FollowUpChange } from "@/features/application-data";
 import { AuthPage } from "@/features/auth";
-import { authRequest, useSession } from "@/lib/session";
-import { useApiHealth, type ApiHealth } from "@/lib/api-health";
+import { authRequest, useSession, type Account } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
+
+const Analytics = lazy(() => import("@/features/analytics"));
 
 const sections = [
   { id: "overview", title: "Overview", icon: LayoutGrid },
@@ -39,48 +39,29 @@ const sections = [
 
 type Section = (typeof sections)[number];
 
-const apiLabels = {
-  checking: { label: "Checking API", color: "bg-rail-muted" },
-  online: { label: "API operational", color: "bg-rail-marker" },
-  unavailable: { label: "API unavailable", color: "bg-[#e2bd83]" },
-};
-
-function Navigation({ section, health, base, onNavigate }: {
+function Navigation({ section, base, onNavigate }: {
   section: Section;
-  health: ApiHealth;
   base: string;
   onNavigate?: () => void;
 }) {
   return (
-    <>
-      <nav aria-label="Workspace" className="flex-1 px-4 pt-6">
-        <ul className="space-y-1">
-          {sections.map(({ id, title, icon: Icon }) => (
-            <li key={id}>
-              <a
-                href={`${base}/${id}`}
-                aria-current={id === section.id ? "page" : undefined}
-                className="flex min-h-10 items-center gap-3 border-l-2 border-transparent px-3 text-[15px] font-medium text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-marker aria-[current=page]:border-rail-marker aria-[current=page]:bg-rail-hover aria-[current=page]:text-rail-foreground"
-                onClick={onNavigate}
-              >
-                <Icon className="size-4 shrink-0" strokeWidth={1.65} aria-hidden="true" />
-                {title}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="border-t border-rail-line px-6 py-4">
-        <a
-          href={`${base}/settings`}
-          className="flex min-h-8 w-fit items-center gap-2.5 text-[13px] font-medium text-rail-muted hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-rail-marker"
-          onClick={onNavigate}
-        >
-          <span aria-hidden="true" className={cn("size-1.5 shrink-0", apiLabels[health].color)} />
-          <span>{apiLabels[health].label}</span>
-        </a>
-      </div>
-    </>
+    <nav aria-label="Workspace" className="flex-1 px-4 pt-6">
+      <ul className="space-y-1">
+        {sections.map(({ id, title, icon: Icon }) => (
+          <li key={id}>
+            <a
+              href={`${base}/${id}`}
+              aria-current={id === section.id ? "page" : undefined}
+              className="flex min-h-10 items-center gap-3 border-l-2 border-transparent px-3 text-[15px] font-medium text-rail-muted transition-colors hover:bg-rail-hover hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rail-marker aria-[current=page]:border-rail-marker aria-[current=page]:bg-rail-hover aria-[current=page]:text-rail-foreground"
+              onClick={onNavigate}
+            >
+              <Icon className="size-4 shrink-0" strokeWidth={1.65} aria-hidden="true" />
+              {title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -97,7 +78,7 @@ function Brand({ base, onNavigate }: { base: string; onNavigate?: () => void }) 
   );
 }
 
-function MobileNavigation({ section, health, base }: { section: Section; health: ApiHealth; base: string }) {
+function MobileNavigation({ section, base }: { section: Section; base: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -130,7 +111,7 @@ function MobileNavigation({ section, health, base }: { section: Section; health:
         <div className="flex h-17 shrink-0 items-center border-b border-rail-line px-6">
           <Brand base={base} onNavigate={closeMenu} />
         </div>
-        <Navigation base={base} section={section} health={health} onNavigate={closeMenu} />
+        <Navigation base={base} section={section} onNavigate={closeMenu} />
       </DialogContent>
     </Dialog>
   );
@@ -159,7 +140,9 @@ function demoFollowUpEvent(previous: Application | undefined, next: Application,
   return { id: crypto.randomUUID(), kind, previous_date: previousDate, follow_up_on: currentDate, changed_at: now };
 }
 
-function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
+function Workspace({ hash, demo = false, account, refreshSession }: {
+  hash: string; demo?: boolean; account?: Account; refreshSession?: () => void;
+}) {
   const base = demo ? "#/demo" : "#";
   const [applications, setApplications] = useState<Application[]>(demo ? demoApplications : []);
   const [remote, setRemote] = useState<{
@@ -278,7 +261,6 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
     },
   };
   const [logoutError, setLogoutError] = useState(false);
-  const health = useApiHealth();
   const { preference, isDark, setTheme } = useTheme();
   const main = useRef<HTMLElement>(null);
   const previousSection = useRef(hash);
@@ -308,12 +290,12 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
         <div className="flex h-23 shrink-0 items-center px-6">
           <Brand base={base} />
         </div>
-        <Navigation base={base} section={section} health={health} />
+        <Navigation base={base} section={section} />
       </aside>
 
       <div className="min-w-0">
         <header className="flex h-15 items-center bg-rail px-4 text-rail-foreground sm:px-8 lg:hidden">
-          <MobileNavigation base={base} section={section} health={health} />
+          <MobileNavigation base={base} section={section} />
           <Brand base={base} />
         </header>
 
@@ -387,9 +369,12 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
               updateDemoActivity(id, (current) => ({ ...current, interviews: update(current.interviews) }))} />
           )}
           {section.id === "analytics" && (
-            <EmptyState title="No reports yet" description="Analytics is still a preview." />
+            <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading analytics…</p>}>
+              <Analytics demo={demo} base={base} />
+            </Suspense>
           )}
-          {section.id === "settings" && <SettingsPage preference={preference} setTheme={setTheme} health={health} />}
+          {section.id === "settings" && <SettingsPage preference={preference} setTheme={setTheme}
+            account={account} refreshSession={refreshSession} />}
         </main>
       </div>
     </div>
@@ -398,7 +383,7 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
 
 function AccountWorkspace({ hash }: { hash: string }) {
   const { session, unavailable, retry } = useSession();
-  if (session?.user) return <Workspace hash={hash} key={session.user.email} />;
+  if (session?.user) return <Workspace hash={hash} key={session.user.email} account={session.user} refreshSession={retry} />;
   return <AuthPage key={hash} registrationEnabled={session?.registrationEnabled ?? false}
     unavailable={unavailable} checking={!session && !unavailable} retry={retry} />;
 }

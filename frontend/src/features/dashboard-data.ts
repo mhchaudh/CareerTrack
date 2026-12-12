@@ -21,7 +21,7 @@ export function demoDashboard(today: string, now: number, applications: Applicat
   const monday = new Date(today + "T00:00:00Z");
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   const submittedStages = ["applied", "screening", "interview", "offer", "rejected"];
-  const dated = applications.filter((row) => row.applied_on && row.applied_on <= today);
+  const dated = applications.filter((row) => row.status !== "saved" && row.applied_on);
   const weekly = Array.from({ length: 6 }, (_, index) => {
     const start = new Date(monday);
     start.setUTCDate(start.getUTCDate() + (index - 5) * 7);
@@ -29,7 +29,7 @@ export function demoDashboard(today: string, now: number, applications: Applicat
     start.setUTCDate(start.getUTCDate() + 7);
     const end = start.toISOString().slice(0, 10);
     return { week_start, submitted: dated.filter((row) =>
-      row.applied_on && row.applied_on >= week_start && row.applied_on < end).length };
+      row.applied_on && row.applied_on >= week_start && row.applied_on < end && row.applied_on <= today).length };
   });
   const recent = applications.flatMap((row): RecentActivity[] => {
     const app = { application_id: row.id, company_name: row.company_name, role_title: row.role_title };
@@ -54,7 +54,7 @@ export function demoDashboard(today: string, now: number, applications: Applicat
     summary: {
       application_count: applications.length,
       submitted: dated.length + applications.filter((row) =>
-        !row.applied_on && (submittedStages.includes(row.status) ||
+        row.status !== "saved" && !row.applied_on && (submittedStages.includes(row.status) ||
           (activity[row.id]?.status_history ?? []).some((event) => submittedStages.includes(event.new_status) ||
             (event.previous_status !== null && submittedStages.includes(event.previous_status))))).length,
       active: applications.filter((row) => ["applied", "screening", "interview", "offer"].includes(row.status)).length,
