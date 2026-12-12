@@ -15,4 +15,4 @@ Open [localhost:3000](http://localhost:3000).
 
 ## Deploy
 
-Connect the repo to Render using [`render.yaml`](render.yaml). Use a free Neon database and set `DATABASE_URL`, `DATABASE_MIGRATION_URL`, and `CAREERTRACK_INVITATION_CODE` in Render.
+Connect the repo to Render using [`render.yaml`](render.yaml). Use a free Neon database and set `DATABASE_URL` and `DATABASE_MIGRATION_URL` in Render.

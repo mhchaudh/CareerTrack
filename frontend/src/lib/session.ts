@@ -4,7 +4,6 @@ export type Account = { email: string; displayName: string };
 
 type Session = {
   registrationEnabled: boolean;
-  invitationRequired: boolean;
   user?: Account;
 };
 

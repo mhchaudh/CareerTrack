@@ -168,11 +168,8 @@ class Auth
   public:
     explicit Auth(orm::DbClientPtr database)
         : database_(std::move(database)), origin_(configuredOrigin()),
-          invitation_(environment("CAREERTRACK_INVITATION_CODE")),
           dummy_(passwordHash("unused dummy password"))
     {
-        if (!invitation_.empty() && (invitation_.size() < 24 || invitation_.size() > 128))
-            throw std::runtime_error("CAREERTRACK_INVITATION_CODE must contain 24 to 128 bytes.");
         if (!origin_.empty() && !origin_.starts_with("https://") &&
             !(development() && origin_.starts_with("http://")))
             throw std::runtime_error("CAREERTRACK_ORIGIN must use HTTPS outside development.");
@@ -189,8 +186,7 @@ class Auth
                 co_return failure(k503ServiceUnavailable);
             const auto account = co_await authenticatedUser(database_, request);
             Json::Value body;
-            body["registrationEnabled"] = registrationEnabled();
-            body["invitationRequired"] = !invitation_.empty();
+            body["registrationEnabled"] = true;
             if (!account)
                 co_return json(k401Unauthorized, body);
             body["user"]["email"] = account->email;
@@ -234,15 +230,6 @@ class Auth
 
         if (registering)
         {
-            if (!registrationEnabled())
-                co_return failure(k403Forbidden);
-            if (!invitation_.empty())
-            {
-                const auto provided = field(*body, "invitationCode");
-                if (provided.size() != invitation_.size() ||
-                    sodium_memcmp(provided.data(), invitation_.data(), invitation_.size()) != 0)
-                    co_return failure(k403Forbidden);
-            }
             const auto name = field(*body, "displayName");
             if (!validPassword(password, 12) || !validName(name))
                 co_return failure(k400BadRequest);
@@ -344,14 +331,8 @@ class Auth
         co_return json(k200OK, success);
     }
 
-    bool registrationEnabled() const
-    {
-        return !origin_.empty() && (development() || !invitation_.empty());
-    }
-
     orm::DbClientPtr database_;
     std::string origin_;
-    std::string invitation_;
     std::string dummy_;
     LoginLimit limit_;
     std::counting_semaphore<2> argon_{2};

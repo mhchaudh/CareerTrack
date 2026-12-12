@@ -15,5 +15,3 @@ services:
         sync: false
       - key: DATABASE_MIGRATION_URL
         sync: false
-      - key: CAREERTRACK_INVITATION_CODE
-        sync: false
