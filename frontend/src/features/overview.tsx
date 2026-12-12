@@ -1,54 +1,11 @@
-import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 import { ApplicationsTable } from "./applications";
-import { applicationHref, careertrackRequest, dateTimeFormat, type Application, type ScheduleEntry } from "./application-data";
+import type { Application, ScheduleEntry } from "./application-data";
+import { InterviewList } from "./interviews";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
-
-export function InterviewList({ base, demoSchedule, upcoming = false }: {
-  base: string;
-  demoSchedule?: ScheduleEntry[];
-  upcoming?: boolean;
-}) {
-  const [schedule, setSchedule] = useState<ScheduleEntry[] | null>(null);
-  const [error, setError] = useState(false);
-  const [openedAt] = useState(Date.now);
-  const demo = demoSchedule !== undefined;
-  useEffect(() => {
-    if (demo) return;
-    const controller = new AbortController();
-    careertrackRequest<ScheduleEntry[]>("/api/interviews", "GET", { signal: controller.signal }).then((rows) => {
-      if (!controller.signal.aborted) setSchedule(rows);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
-    });
-    return () => controller.abort();
-  }, [demo]);
-
-  if (error) return <p role="alert" className="text-sm text-destructive">Could not load the interview schedule.</p>;
-  const entries = demoSchedule ?? schedule;
-  if (!entries) return <p role="status" className="text-sm text-muted-foreground">Loading interviews…</p>;
-  const rows = upcoming ? entries.filter((entry) => Date.parse(entry.starts_at) >= openedAt).slice(0, 4) : entries;
-  if (!rows.length) return <EmptyState title={upcoming ? "No upcoming interviews" : "No interviews scheduled"}
-    description="Schedule an interview from an application’s detail page." />;
-
-  return (
-    <ul className="divide-y divide-border border-y border-border">
-      {rows.map((interview) => (
-        <li key={interview.id} className="min-w-0 break-words py-3.5">
-          <a href={applicationHref(base, interview.application_id)} className="font-semibold text-primary hover:underline">{interview.company_name}</a>
-          <p className="mt-0.5 text-sm">{interview.title}</p>
-          <time dateTime={interview.starts_at} className="mt-0.5 block text-sm text-muted-foreground">
-            {dateTimeFormat.format(new Date(interview.starts_at))}
-          </time>
-          {interview.location && <p className="mt-0.5 text-sm text-muted-foreground">{interview.location}</p>}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 export function Overview({ base, applications, demoSchedule }: {
   base: string;

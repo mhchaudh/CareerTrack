@@ -55,6 +55,10 @@ struct NewInterview
     std::string startsAt;
     std::optional<std::string> endsAt;
     std::optional<std::string> location;
+    std::optional<std::string> type;
+    std::optional<std::string> interviewerName;
+    std::optional<std::string> preparationNotes;
+    std::optional<std::string> outcome;
 };
 
 // Callers supply the user ID established by authentication, never one from request data.
@@ -86,8 +90,11 @@ class Repository
     drogon::Task<bool> updateStatus(std::string userId, std::string applicationId, std::string status) const;
     drogon::Task<bool> updateInterviewOutcome(std::string userId, std::string applicationId,
         std::string interviewId, std::optional<std::string> outcome) const;
-    drogon::Task<std::optional<std::string>> addInterview(
+    drogon::Task<drogon::orm::Result> addInterview(
         std::string userId, std::string applicationId, NewInterview interview) const;
+    drogon::Task<drogon::orm::Result> updateInterview(
+        std::string userId, std::string applicationId, std::string interviewId, NewInterview interview) const;
+    drogon::Task<bool> deleteInterview(std::string userId, std::string applicationId, std::string interviewId) const;
     drogon::Task<std::optional<std::string>> addNote(
         std::string userId, std::string applicationId, std::string body) const;
 

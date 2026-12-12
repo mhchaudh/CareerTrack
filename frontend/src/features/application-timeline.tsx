@@ -29,8 +29,14 @@ export function ApplicationTimeline({ application, history, interviews }: {
   for (const interview of interviews) {
     events.push({
       id: `${interview.id}-scheduled`, time: interview.created_at, title: "Interview scheduled",
-      detail: `${interview.title} · ${dateTimeFormat.format(new Date(interview.starts_at))}`,
+      detail: `${interview.title} · ${dateTimeFormat.format(new Date(interview.original_starts_at ?? interview.starts_at))}`,
     });
+    if (interview.rescheduled_at) {
+      events.push({
+        id: `${interview.id}-rescheduled`, time: interview.rescheduled_at, title: "Interview rescheduled",
+        detail: `${interview.title} · ${dateTimeFormat.format(new Date(interview.starts_at))}`,
+      });
+    }
     if (interview.outcome && interview.outcome_recorded_at) {
       events.push({
         id: `${interview.id}-outcome`, time: interview.outcome_recorded_at, title: "Interview outcome",

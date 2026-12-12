@@ -9,7 +9,9 @@ GRANT UPDATE (company_name, role_title, applied_on, job_url, status, location, e
     deadline, salary_min, salary_max, currency, source, follow_up_on, notes, job_description, recruiter_name, recruiter_email) ON careertrack.job_applications TO :"runtime_role";
 GRANT SELECT ON careertrack.application_status_history TO :"runtime_role";
 GRANT SELECT, INSERT ON careertrack.interviews, careertrack.application_notes TO :"runtime_role";
-GRANT UPDATE (outcome) ON careertrack.interviews TO :"runtime_role";
+GRANT UPDATE (title, starts_at, ends_at, location, interview_type, interviewer_name, preparation_notes, outcome)
+    ON careertrack.interviews TO :"runtime_role";
+GRANT DELETE ON careertrack.interviews TO :"runtime_role";
 GRANT UPDATE (body, updated_at) ON careertrack.application_notes TO :"runtime_role";
 GRANT DELETE ON careertrack.application_notes TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON careertrack.application_documents TO :"runtime_role";

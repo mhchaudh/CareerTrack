@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import unittest
+from datetime import datetime
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -292,6 +293,63 @@ class ApplicationApiTest(unittest.TestCase):
             for record in (older, newer, undated):
                 self.request("DELETE", f"{collection}/{record}", 204, cookie=owner)
             self.request("DELETE", f"{collection}/{foreign}", 204, cookie=other)
+
+
+    def test_manage_multiple_interview_rounds_and_reschedule(self):
+        owner, other = self.register(), self.register()
+        applications = "/api/applications"
+        payload = {"company_name": "Round Test", "role_title": "Engineer", "status": "interview"}
+        application, _ = self.request("POST", applications, 201, cookie=owner, data=payload)
+        other_app, _ = self.request("POST", applications, 201, cookie=owner, data=payload)
+        root = f"{applications}/{application['id']}"
+        rounds = root + "/interviews"
+        hr = {
+            "title": "Round 1", "starts_at": "2027-01-10T06:00:00.123456Z", "interview_type": "hr",
+            "interviewer_name": "Morgan", "location": "https://meet.example.test/round1",
+            "preparation_notes": "Bring questions about the role.", "outcome": "completed",
+        }
+        technical = {
+            **hr, "title": "Round 2", "interview_type": "technical", "outcome": None,
+            "starts_at": "2027-01-15T07:00:00Z", "ends_at": "2027-01-15T07:45:00Z",
+        }
+        try:
+            self.request("POST", rounds, 400, cookie=owner, data={**hr, "interview_type": "invalid"})
+            first, _ = self.request("POST", rounds, 201, cookie=owner, data=hr)
+            second, _ = self.request("POST", rounds, 201, cookie=owner, data=technical)
+            self.assertEqual(first["outcome"], "completed")
+            self.assertIsNotNone(first["outcome_recorded_at"])
+            self.assertEqual(datetime.fromisoformat(first["starts_at"]), datetime.fromisoformat(hr["starts_at"]))
+            self.assertIsNone(second["outcome_recorded_at"])
+            self.assertEqual(second["preparation_notes"], technical["preparation_notes"])
+
+            second_path = f"{rounds}/{second['id']}"
+            edited = {**technical, "starts_at": "2027-01-18T08:00:00Z", "ends_at": None, "interviewer_name": "Robin"}
+            self.request("PUT", second_path, 404, cookie=other, data=edited)
+            self.request("PUT", f"{applications}/{other_app['id']}/interviews/{second['id']}",
+                         404, cookie=owner, data=edited)
+            self.request("DELETE", second_path, 404, cookie=other)
+            self.request("DELETE", second_path, 403, cookie=owner, csrf=False)
+            self.request("PUT", second_path, 400, cookie=owner,
+                         data={**edited, "ends_at": "2027-01-18T07:59:59.999Z"})
+
+            rescheduled, _ = self.request("PUT", second_path, 200, cookie=owner, data=edited)
+            self.assertEqual(rescheduled["id"], second["id"])
+            self.assertEqual(rescheduled["created_at"], second["created_at"])
+            self.assertEqual(rescheduled["original_starts_at"], second["starts_at"])
+            self.assertIsNotNone(rescheduled["rescheduled_at"])
+            self.assertEqual(datetime.fromisoformat(rescheduled["starts_at"]), datetime.fromisoformat(edited["starts_at"]))
+            self.assertEqual(rescheduled["interviewer_name"], "Robin")
+            rows, _ = self.request("GET", "/api/interviews", 200, cookie=owner)
+            self.assertEqual([row["id"] for row in rows], [first["id"], second["id"]])
+            self.assertTrue(all(row["application_id"] == application["id"] for row in rows))
+            foreign, _ = self.request("GET", "/api/interviews", 200, cookie=other)
+            self.assertEqual(foreign, [])
+            self.request("DELETE", second_path, 204, cookie=owner)
+            details, _ = self.request("GET", root, 200, cookie=owner)
+            self.assertEqual([row["id"] for row in details["interviews"]], [first["id"]])
+        finally:
+            for app in (application, other_app):
+                self.request("DELETE", f"{applications}/{app['id']}", 204, cookie=owner)
 
 
 if __name__ == "__main__":

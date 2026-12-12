@@ -152,9 +152,7 @@ drogon::Task<drogon::orm::Result> Repository::findApplication(
                       FROM careertrack.application_notes n WHERE n.application_id = a.id
                   ), '[]') AS note_entries,
                   COALESCE((
-                      SELECT jsonb_agg(jsonb_build_object('id', i.id, 'title', i.title, 'starts_at', i.starts_at,
-                          'ends_at', i.ends_at, 'location', i.location, 'created_at', i.created_at,
-                          'outcome', i.outcome, 'outcome_recorded_at', i.outcome_recorded_at) ORDER BY i.starts_at, i.id)
+                      SELECT jsonb_agg(to_jsonb(i) - 'application_id' ORDER BY i.starts_at, i.id)
                       FROM careertrack.interviews i WHERE i.application_id = a.id
                   ), '[]') AS interviews,
                   COALESCE((
@@ -184,8 +182,7 @@ drogon::Task<drogon::orm::Result> Repository::listInterviews(
 {
     auto transaction = co_await transactionFor(userId);
     co_return co_await transaction->execSqlCoro(
-        R"(SELECT i.id, i.title, to_jsonb(i.starts_at) #>> '{}' AS starts_at,
-                  to_jsonb(i.ends_at) #>> '{}' AS ends_at, i.location, a.id AS application_id, a.company_name
+        R"(SELECT i.id, (to_jsonb(i) || jsonb_build_object('company_name', a.company_name)) AS interview
            FROM careertrack.interviews i
            JOIN careertrack.job_applications a ON a.id = i.application_id
            WHERE a.user_id = $1::uuid AND ($2::uuid IS NULL OR a.id = $2::uuid)
@@ -377,18 +374,50 @@ drogon::Task<bool> Repository::updateInterviewOutcome(
     co_return !rows.empty();
 }
 
-drogon::Task<std::optional<std::string>> Repository::addInterview(
+drogon::Task<drogon::orm::Result> Repository::addInterview(
     std::string userId, std::string applicationId, NewInterview interview) const
 {
     auto transaction = co_await transactionFor(userId);
     const auto rows = co_await transaction->execSqlCoro(
-        R"(INSERT INTO careertrack.interviews (application_id, title, starts_at, ends_at, location)
-           SELECT id, $3, $4::timestamptz, $5::timestamptz, $6
+        R"(INSERT INTO careertrack.interviews AS i
+               (application_id, title, starts_at, ends_at, location, interview_type, interviewer_name, preparation_notes, outcome)
+           SELECT id, $3, $4::timestamptz, $5::timestamptz, $6, $7, $8, $9, $10
            FROM careertrack.job_applications WHERE user_id = $1::uuid AND id = $2::uuid
-           RETURNING id)",
-        userId, applicationId, interview.title, interview.startsAt, interview.endsAt, interview.location);
+           RETURNING to_jsonb(i) - 'application_id' AS interview)",
+        userId, applicationId, interview.title, interview.startsAt, interview.endsAt, interview.location,
+        interview.type, interview.interviewerName, interview.preparationNotes, interview.outcome);
     co_await CommitAwaiter(std::move(transaction));
-    co_return returnedId(rows);
+    co_return rows;
+}
+
+drogon::Task<drogon::orm::Result> Repository::updateInterview(
+    std::string userId, std::string applicationId, std::string interviewId, NewInterview interview) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(UPDATE careertrack.interviews i SET title = $4, starts_at = $5::timestamptz,
+               ends_at = $6::timestamptz, location = $7, interview_type = $8,
+               interviewer_name = $9, preparation_notes = $10, outcome = $11
+           FROM careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND i.application_id = a.id
+             AND i.id = $3::uuid RETURNING to_jsonb(i) - 'application_id' AS interview)",
+        userId, applicationId, interviewId, interview.title, interview.startsAt, interview.endsAt,
+        interview.location, interview.type, interview.interviewerName, interview.preparationNotes, interview.outcome);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return rows;
+}
+
+drogon::Task<bool> Repository::deleteInterview(
+    std::string userId, std::string applicationId, std::string interviewId) const
+{
+    auto transaction = co_await transactionFor(userId);
+    const auto rows = co_await transaction->execSqlCoro(
+        R"(DELETE FROM careertrack.interviews i USING careertrack.job_applications a
+           WHERE a.user_id = $1::uuid AND a.id = $2::uuid AND i.application_id = a.id
+             AND i.id = $3::uuid RETURNING i.id)",
+        userId, applicationId, interviewId);
+    co_await CommitAwaiter(std::move(transaction));
+    co_return !rows.empty();
 }
 
 drogon::Task<std::optional<std::string>> Repository::addNote(

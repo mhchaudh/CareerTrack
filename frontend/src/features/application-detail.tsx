@@ -1,15 +1,17 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
+import { ActionDialog } from "@/components/ui/action-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Dropdown } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import {
-  applicationRequest, dateTimeFormat, detailFields, documentKinds, documentPath, employmentLabels, formatDate, interviewOutcomeLabels, statusLabels, uploadDocument,
+  applicationRequest, dateTimeFormat, deleteInterview, detailFields, documentKinds, documentPath, employmentLabels, formatDate, saveInterview, statusLabels, upcomingInterview, uploadDocument,
   type Application, type ApplicationActivity, type ApplicationDetails, type ApplicationStatus,
-  type Interview, type InterviewInput, type InterviewOutcome, type Note, type DocumentKind,
+  type Interview, type InterviewInput, type Note, type DocumentKind,
 } from "./application-data";
+import { InterviewCard, InterviewEditor } from "./interviews";
 import { ApplicationTimeline } from "./application-timeline";
 import { ApplicationForm } from "./application-form";
 import type { ApplicationActions } from "./applications";
@@ -18,64 +20,6 @@ const textareaClass = "mt-1 block w-full rounded-md border border-input bg-backg
 
 function value(form: FormData, name: string) {
   return String(form.get(name) ?? "").trim();
-}
-
-function ActionDialog({ label, title = label, description, submit = "Save", onSave, children, destructive = false }: {
-  label: string;
-  title?: string;
-  description: string;
-  submit?: string;
-  onSave: (data: FormData) => Promise<void>;
-  children?: ReactNode;
-  destructive?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submitForm(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    setPending(true);
-    setError("");
-    try {
-      await onSave(data);
-      setOpen(false);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not save the changes.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => {
-      if (pending) return;
-      setError("");
-      setOpen(next);
-    }}>
-      <DialogTrigger asChild>
-        <Button variant={destructive ? "ghost" : "secondary"} size="small" className={destructive ? "text-destructive" : undefined}>
-          {label}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogTitle className="pr-9">{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-        <form className="mt-5 space-y-4" onSubmit={submitForm}>
-          {children && <fieldset disabled={pending} className="space-y-3">{children}</fieldset>}
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" disabled={pending} onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={pending} className={destructive ? "bg-destructive text-white hover:bg-destructive/85" : undefined}>
-              {pending ? "Working…" : submit}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -101,33 +45,6 @@ function NoteDialog({ note, save }: { note?: Note; save: (body: string, note?: N
   );
 }
 
-function interviewTimestamp(form: FormData, name: string) {
-  const entered = value(form, name);
-  if (!entered) return null;
-  const parsed = new Date(entered);
-  if (!Number.isFinite(parsed.getTime())) throw new Error("Enter a valid interview date and time.");
-  return parsed.toISOString().replace(".000Z", "Z");
-}
-
-function InterviewDialog({ save }: { save: (input: InterviewInput) => Promise<void> }) {
-  return (
-    <ActionDialog label="Schedule interview" description="Times are shown in your device’s time zone." submit="Schedule"
-      onSave={async (form) => {
-        const title = value(form, "title");
-        const starts_at = interviewTimestamp(form, "starts_at");
-        const ends_at = interviewTimestamp(form, "ends_at");
-        if (!title || !starts_at) throw new Error("Enter an interview title and start time.");
-        if (ends_at && ends_at <= starts_at) throw new Error("The interview must end after it starts.");
-        await save({ title, starts_at, ends_at, location: value(form, "location") || null });
-      }}>
-      <label className="block text-sm">Interview title<Input className="mt-1" name="title" required maxLength={160} /></label>
-      <label className="block text-sm">Starts at<Input className="mt-1" name="starts_at" type="datetime-local" required /></label>
-      <label className="block text-sm">Ends at<Input className="mt-1" name="ends_at" type="datetime-local" /></label>
-      <label className="block text-sm">Location or meeting link<Input className="mt-1" name="location" maxLength={300} /></label>
-    </ActionDialog>
-  );
-}
-
 export function ApplicationDetailPage({ application, base, actions, initialActivity, demoActivity, updateDemoActivity }: {
   application: Application;
   base: string;
@@ -141,6 +58,7 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
   const [liveActivity, setLiveActivity] = useState(initialActivity);
   const [editing, setEditing] = useState(false);
   const [activityError, setActivityError] = useState(false);
+  const [openedAt] = useState(Date.now);
   const activity = demoActivity ?? liveActivity;
 
   function updateActivity(update: (current: ApplicationActivity) => ApplicationActivity) {
@@ -187,28 +105,18 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
     updateActivity((current) => ({ ...current, note_entries: current.note_entries.filter((entry) => entry.id !== noteId) }));
   }
 
-  async function scheduleInterview(input: InterviewInput) {
-    const created = demo ? { id: crypto.randomUUID() } :
-      await applicationRequest<{ id: string }>("POST", { id, resource: "interviews", input });
-    const interview: Interview = {
-      ...input, id: created.id, created_at: new Date().toISOString(), outcome: null, outcome_recorded_at: null,
-    };
-    updateActivity((current) => ({ ...current, interviews: [...current.interviews, interview] }));
-    await refreshTimeline();
+  async function changeInterview(input: InterviewInput, existing?: Interview) {
+    const interview = await saveInterview(id, input, demo, existing);
+    updateActivity((current) => ({
+      ...current,
+      interviews: existing ? current.interviews.map((entry) => entry.id === interview.id ? interview : entry)
+        : [...current.interviews, interview],
+    }));
   }
 
-  async function saveInterviewOutcome(interview: Interview, outcome: InterviewOutcome | null) {
-    if (!demo) await applicationRequest<void>("PUT", {
-      id, resource: `interviews/${encodeURIComponent(interview.id)}/outcome`, input: { outcome },
-    });
-    if (outcome !== interview.outcome) {
-      const recordedAt = outcome ? new Date().toISOString() : null;
-      updateActivity((current) => ({
-        ...current, interviews: current.interviews.map((entry) =>
-          entry.id === interview.id ? { ...entry, outcome, outcome_recorded_at: recordedAt } : entry),
-      }));
-    }
-    await refreshTimeline();
+  async function removeInterview(interviewId: string) {
+    await deleteInterview(id, interviewId, demo);
+    updateActivity((current) => ({ ...current, interviews: current.interviews.filter((entry) => entry.id !== interviewId) }));
   }
 
   async function saveDocument(kind: DocumentKind, form: FormData) {
@@ -286,7 +194,7 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
             <label className="block text-sm">Follow-up date<Input className="mt-1" name="follow_up_on" type="date"
               min="0001-01-01" max="9999-12-31" defaultValue={application.follow_up_on ?? ""} /></label>
           </ActionDialog>
-          <InterviewDialog save={scheduleInterview} />
+          <InterviewEditor onSave={changeInterview} />
         </div>
       </header>
 
@@ -423,27 +331,10 @@ export function ApplicationDetailPage({ application, base, actions, initialActiv
             <section aria-labelledby="application-interviews">
               <h3 id="application-interviews" className="border-b border-border pb-2 font-display text-xl">Interviews</h3>
               {activity.interviews.length ? (
-                <ul className="divide-y divide-border">
+                <ul>
                   {[...activity.interviews].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).map((interview) => (
-                    <li key={interview.id} className="break-words py-3 text-sm">
-                      <p className="font-semibold">{interview.title}</p>
-                      <time className="text-muted-foreground" dateTime={interview.starts_at}>{dateTimeFormat.format(new Date(interview.starts_at))}</time>
-                      {interview.ends_at && <p className="text-muted-foreground">Ends <time dateTime={interview.ends_at}>{dateTimeFormat.format(new Date(interview.ends_at))}</time></p>}
-                      {interview.location && <p>{interview.location}</p>}
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {interview.outcome && <span className="font-medium">{interviewOutcomeLabels[interview.outcome]}</span>}
-                        <ActionDialog label={interview.outcome ? "Edit outcome" : "Record outcome"} title="Interview outcome"
-                          description={interview.title} onSave={(form) =>
-                            saveInterviewOutcome(interview, (value(form, "outcome") || null) as InterviewOutcome | null)}>
-                          <label className="block text-sm">Outcome
-                            <Dropdown className="mt-1 w-full" aria-label="Outcome" name="outcome" defaultValue={interview.outcome ?? ""}>
-                              <option value="">No outcome recorded</option>
-                              {Object.entries(interviewOutcomeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                            </Dropdown>
-                          </label>
-                        </ActionDialog>
-                      </div>
-                    </li>
+                    <InterviewCard key={interview.id} interview={interview} upcoming={upcomingInterview(interview, openedAt)}
+                      onSave={(input) => changeInterview(input, interview)} onRemove={() => removeInterview(interview.id)} />
                   ))}
                 </ul>
               ) : <p className="mt-3 text-sm text-muted-foreground">No interviews scheduled.</p>}

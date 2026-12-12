@@ -45,19 +45,34 @@ export const detailFields = [
 export type ApplicationDetails = Record<(typeof detailFields)[number][0], string | null>;
 
 export type Note = { id: string; body: string; created_at: string; updated_at: string | null };
-export type InterviewInput = { title: string; starts_at: string; ends_at: string | null; location: string | null };
 export const interviewOutcomeLabels = {
   completed: "Completed", advanced: "Advanced", rejected: "Rejected", cancelled: "Cancelled", "no-show": "No show",
 } as const;
 
+export const interviewTypeLabels = {
+  technical: "Technical", hr: "HR", behavioral: "Behavioral", "hiring-manager": "Hiring manager",
+  panel: "Panel", other: "Other",
+} as const;
+
 export type InterviewOutcome = keyof typeof interviewOutcomeLabels;
+export type InterviewInput = {
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  location: string | null;
+  interview_type: keyof typeof interviewTypeLabels | null;
+  interviewer_name: string | null;
+  preparation_notes: string | null;
+  outcome: InterviewOutcome | null;
+};
 export type Interview = InterviewInput & {
   id: string;
   created_at: string;
-  outcome: InterviewOutcome | null;
   outcome_recorded_at: string | null;
+  original_starts_at: string | null;
+  rescheduled_at: string | null;
 };
-export type ScheduleEntry = InterviewInput & { id: string; application_id: string; company_name: string };
+export type ScheduleEntry = Interview & { application_id: string; company_name: string };
 
 export type StatusChange = {
   id: string;
@@ -78,6 +93,11 @@ export type ApplicationActivity = ApplicationDetails & {
   cv_version?: string | null;
   cover_letter_reference?: string | null;
 };
+
+export const blankInterview = {
+  interview_type: null, interviewer_name: null, preparation_notes: null, outcome: null,
+  outcome_recorded_at: null, original_starts_at: null, rescheduled_at: null,
+} as const;
 
 export const blankActivity: ApplicationActivity = {
   job_description: null, recruiter_name: null, recruiter_email: null,
@@ -196,4 +216,31 @@ export function demoMatches(applications: Application[], filters: ApplicationFil
       default: return rightDate.localeCompare(leftDate) || right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id);
     }
   });
+}
+
+export async function saveInterview(applicationId: string, input: InterviewInput, demo: boolean, existing?: Interview) {
+  if (!demo) return applicationRequest<Interview>(existing ? "PUT" : "POST", {
+    id: applicationId, resource: existing ? `interviews/${encodeURIComponent(existing.id)}` : "interviews", input,
+  });
+
+  const now = new Date().toISOString();
+  const moved = existing && Date.parse(existing.starts_at) !== Date.parse(input.starts_at);
+  return {
+    ...input,
+    id: existing?.id ?? crypto.randomUUID(),
+    created_at: existing?.created_at ?? now,
+    outcome_recorded_at: input.outcome
+      ? (input.outcome === existing?.outcome ? existing.outcome_recorded_at : now) : null,
+    original_starts_at: existing?.original_starts_at ?? (moved ? existing.starts_at : null),
+    rescheduled_at: moved ? now : existing?.rescheduled_at ?? null,
+  };
+}
+
+export function deleteInterview(applicationId: string, id: string, demo: boolean) {
+  if (!demo) return applicationRequest<void>("DELETE", { id: applicationId, resource: `interviews/${encodeURIComponent(id)}` });
+  return Promise.resolve();
+}
+
+export function upcomingInterview(interview: Interview, now: number) {
+  return !interview.outcome && Date.parse(interview.ends_at ?? interview.starts_at) >= now;
 }

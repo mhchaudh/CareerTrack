@@ -16,7 +16,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { EmptyState } from "@/components/ui/empty-state";
 import { ApplicationBoard } from "@/features/board";
 import { ApplicationsPage, type ApplicationActions } from "@/features/applications";
-import { InterviewList, Overview } from "@/features/overview";
+import { Overview } from "@/features/overview";
+import { InterviewList } from "@/features/interviews";
 import { SettingsPage } from "@/features/settings";
 import { ApplicationDetailPage } from "@/features/application-detail";
 import { demoApplications, demoActivities } from "@/features/sample-data";
@@ -282,8 +283,7 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
             </h1>
             <div className="flex items-center gap-2 sm:gap-3">
               {demo && <span className="text-[13px] text-muted-foreground">Demo · Changes reset on refresh</span>}
-              {demo ? <Button variant="ghost" size="small" asChild><a href="#/login">Exit demo</a></Button> : <>
-              <Button variant="ghost" size="small" asChild><a href="#/demo">Demo</a></Button>
+              {demo ? <Button variant="ghost" size="small" asChild><a href="#/login">Exit demo</a></Button> :
               <Button variant="ghost" size="small" onClick={async () => {
                 setLogoutError(false);
                 try {
@@ -295,7 +295,7 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
                   setLogoutError(true);
                 }
               }}>Sign out</Button>
-              </>}
+              }
               <Button
                 size="icon"
                 variant="ghost"
@@ -336,9 +336,8 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
           {board && (demo || activeRemote?.rows) &&
             <ApplicationBoard applications={demo ? applications : activeRemote?.rows ?? []} actions={actions} base={base} />}
           {section.id === "interviews" && (
-            <section aria-label="Interview schedule" className="max-w-xl">
-              <InterviewList base={base} demoSchedule={demoSchedule} />
-            </section>
+            <InterviewList base={base} demoSchedule={demoSchedule} onDemoUpdate={(id, update) =>
+              updateDemoActivity(id, (current) => ({ ...current, interviews: update(current.interviews) }))} />
           )}
           {section.id === "analytics" && (
             <EmptyState title="No reports yet" description="Analytics is still a preview." />

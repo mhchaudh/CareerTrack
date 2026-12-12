@@ -65,9 +65,9 @@ void verifyDatabase()
     require(sync_wait(repository.listNotes(morgan, seededApplication)).empty(), "A second user read notes.");
     require(!sync_wait(repository.updateStatus(morgan, seededApplication, "offer")), "A second user changed status.");
     require(!sync_wait(repository.addNote(morgan, seededApplication, "Foreign note")), "A second user added a note.");
-    require(!sync_wait(repository.addInterview(morgan, seededApplication, {
+    require(sync_wait(repository.addInterview(morgan, seededApplication, {
         "Foreign interview", "2027-01-15T14:00:00Z", {}, {}
-    })), "A second user added an interview.");
+    })).empty(), "A second user added an interview.");
 
     const auto application = sync_wait(repository.createApplication(rowan, {
         "Aster's Workshop", "Design Engineer", "2026-12-10", {}, {}
@@ -108,9 +108,9 @@ void verifyDatabase()
         "The owner could not add a note containing an apostrophe.");
     require(sync_wait(repository.listNotes(rowan, application))[0]["body"].as<std::string>() ==
             "Aster's first conversation.", "Bound text did not round-trip.");
-    require(sync_wait(repository.addInterview(rowan, application, {
+    require(!sync_wait(repository.addInterview(rowan, application, {
         "Portfolio review", "2027-01-15T14:00:00Z", "2027-01-15T14:45:00Z", "Video call"
-    })).has_value(), "The owner could not add an interview.");
+    })).empty(), "The owner could not add an interview.");
 
     requireDatabaseRejection([&] { sync_wait(repository.addNote(rowan, application, " \t\n")); },
         "A whitespace-only note passed database validation.");

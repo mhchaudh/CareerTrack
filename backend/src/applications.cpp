@@ -144,24 +144,44 @@ ApplicationDetails readDetails(const Json::Value& body)
 
 std::optional<std::string> readTimestamp(const Json::Value& body, const char* name)
 {
-    const auto value = readText(body, name, 20);
+    const auto value = readText(body, name, 27);
     if (!value)
         return std::nullopt;
-    static const std::regex format(R"([0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z)");
+    static const std::regex format(R"([0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,6})?Z)");
     if (!std::regex_match(*value, format))
         throw std::invalid_argument("Enter a valid interview date and time.");
     Json::Value day;
     day["date"] = value->substr(0, 10);
     readDate(day, "date");
-    return value;
+    // Normalize precision so UTC timestamps sort chronologically before binding.
+    std::string normalized = value->substr(0, 19);
+    normalized += '.';
+    if (value->size() > 20)
+        normalized += value->substr(20, value->size() - 21);
+    normalized.resize(26, '0');
+    return normalized + 'Z';
+}
+
+std::optional<std::string> readOutcome(const Json::Value& body)
+{
+    constexpr std::array outcomes{"completed", "advanced", "rejected", "cancelled", "no-show"};
+    const auto outcome = readText(body, "outcome", 12);
+    if (outcome && std::ranges::find(outcomes, *outcome) == outcomes.end())
+        throw std::invalid_argument("Choose a valid interview outcome.");
+    return outcome;
 }
 
 NewInterview readInterview(const Json::Value& body)
 {
     NewInterview interview{
         readText(body, "title", 160).value_or(""), readTimestamp(body, "starts_at").value_or(""),
-        readTimestamp(body, "ends_at"), readText(body, "location", 300)
+        readTimestamp(body, "ends_at"), readText(body, "location", 300),
+        readText(body, "interview_type", 20), readText(body, "interviewer_name", 200),
+        readText(body, "preparation_notes", 10000), readOutcome(body)
     };
+    constexpr std::array types{"technical", "hr", "behavioral", "hiring-manager", "panel", "other"};
+    if (interview.type && std::ranges::find(types, *interview.type) == types.end())
+        throw std::invalid_argument("Choose a valid interview type.");
     if (interview.title.empty() || interview.startsAt.empty())
         throw std::invalid_argument("Enter an interview title and start time.");
     if (interview.endsAt && *interview.endsAt <= interview.startsAt)
@@ -324,6 +344,15 @@ Task<HttpResponsePtr> handleDocument(const Repository& repository, const std::st
     co_return response(k200OK, body);
 }
 
+Json::Value interviewRecord(const orm::Row& row)
+{
+    Json::Value body;
+    Json::Reader reader;
+    if (!reader.parse(row["interview"].as<std::string>(), body))
+        throw std::runtime_error("Invalid interview result.");
+    return body;
+}
+
 Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::string& userId,
                                      const HttpRequestPtr& request, const std::string& id,
                                      std::string_view resource, const std::string& itemId)
@@ -332,13 +361,16 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
     {
         const auto rows = co_await repository.listInterviews(userId);
         Json::Value body(Json::arrayValue);
-        constexpr std::array columns{"title", "starts_at", "ends_at", "location", "application_id", "company_name"};
         for (const auto& row : rows)
-            body.append(serialize(row, columns));
+            body.append(interviewRecord(row));
         co_return response(k200OK, body);
     }
     if (request->method() == Delete)
+    {
+        if (resource == "interview-item")
+            co_return changed(co_await repository.deleteInterview(userId, id, itemId));
         co_return changed(co_await repository.deleteNote(userId, id, itemId));
+    }
 
     const auto body = request->getJsonObject();
     if (!body || !body->isObject())
@@ -354,17 +386,21 @@ Task<HttpResponsePtr> handleActivity(const Repository& repository, const std::st
         co_return changed(co_await repository.updateFollowUp(userId, id, readDate(*body, "follow_up_on")));
     }
     if (resource == "interviews")
-        co_return created(co_await repository.addInterview(userId, id, readInterview(*body)));
+    {
+        const auto rows = co_await repository.addInterview(userId, id, readInterview(*body));
+        co_return rows.empty() ? notFound() : response(k201Created, interviewRecord(rows[0]));
+    }
+    if (resource == "interview-item")
+    {
+        const auto rows = co_await repository.updateInterview(userId, id, itemId, readInterview(*body));
+        co_return rows.empty() ? notFound() : response(k200OK, interviewRecord(rows[0]));
+    }
 
     if (resource == "interview-outcome")
     {
-        constexpr std::array outcomes{"completed", "advanced", "rejected", "cancelled", "no-show"};
         if (!body->isMember("outcome"))
             co_return failure(k400BadRequest, "Provide an interview outcome or null to clear it.");
-        const auto outcome = readText(*body, "outcome", 12);
-        if (outcome && std::ranges::find(outcomes, *outcome) == outcomes.end())
-            co_return failure(k400BadRequest, "Choose a valid interview outcome.");
-        co_return changed(co_await repository.updateInterviewOutcome(userId, id, itemId, outcome));
+        co_return changed(co_await repository.updateInterviewOutcome(userId, id, itemId, readOutcome(*body)));
     }
 
     const auto note = readText(*body, "body", 10000);
@@ -391,7 +427,7 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
             co_return failure(k403Forbidden, "Application request was rejected.");
         static const std::regex uuid("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
         if ((!id.empty() && !std::regex_match(id, uuid)) ||
-            ((resource == "notes" || resource == "interview-outcome") && !itemId.empty() && !std::regex_match(itemId, uuid)))
+            ((resource == "notes" || resource == "interview-outcome" || resource == "interview-item") && !itemId.empty() && !std::regex_match(itemId, uuid)))
             co_return notFound();
 
         Repository repository(database);
@@ -476,6 +512,10 @@ void registerApplications(orm::DbClientPtr database)
     app().registerHandler("/api/applications/{1}/notes/{2}",
         [database, origin](HttpRequestPtr request, std::string id, std::string noteId) -> Task<HttpResponsePtr> {
             co_return co_await handle(database, origin, request, std::move(id), "notes", std::move(noteId));
+        }, {Put, Delete});
+    app().registerHandler("/api/applications/{1}/interviews/{2}",
+        [database, origin](HttpRequestPtr request, std::string id, std::string interviewId) -> Task<HttpResponsePtr> {
+            co_return co_await handle(database, origin, request, std::move(id), "interview-item", std::move(interviewId));
         }, {Put, Delete});
     app().registerHandler("/api/applications/{1}/interviews/{2}/outcome",
         [database, origin](HttpRequestPtr request, std::string id, std::string interviewId) -> Task<HttpResponsePtr> {

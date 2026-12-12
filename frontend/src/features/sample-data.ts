@@ -1,4 +1,4 @@
-import { blankActivity, blankApplication, type Application, type ApplicationActivity } from "./application-data";
+import { blankActivity, blankApplication, blankInterview, type Application, type ApplicationActivity } from "./application-data";
 
 export const demoApplications: Application[] = [
   { ...blankApplication, id: "demo-1", company_name: "Fieldnote Studio", role_title: "Product Designer", status: "interview", applied_on: "2026-12-10", created_at: "2026-12-10" },
@@ -23,14 +23,14 @@ export const demoActivities: Record<string, ApplicationActivity> = {
       { id: "demo-status-2", previous_status: "screening", new_status: "interview", changed_at: "2026-12-11T13:00:00Z" },
     ],
     interviews: [
-      { id: "demo-phone-screen", title: "Phone screen", starts_at: "2026-12-11T10:00:00Z", ends_at: null,
-        location: "Phone", created_at: "2026-12-10T10:05:00Z", outcome: "advanced", outcome_recorded_at: "2026-12-11T13:00:00Z" },
-      { id: "demo-interview-1", title: "Portfolio review", starts_at: "2026-12-16T10:00:00", ends_at: null,
-        location: "Video call", created_at: "2026-12-11T14:00:00Z", outcome: null, outcome_recorded_at: null },
+      { ...blankInterview, id: "demo-phone-screen", title: "Phone screen", starts_at: "2026-12-11T10:00:00Z", ends_at: null,
+        location: "Phone", interview_type: "hr", interviewer_name: "Robin Hale", created_at: "2026-12-10T10:05:00Z", outcome: "advanced", outcome_recorded_at: "2026-12-11T13:00:00Z" },
+      { ...blankInterview, id: "demo-interview-1", title: "Portfolio review", starts_at: "2026-12-16T06:00:00Z", ends_at: null,
+        location: "Video call", interview_type: "behavioral", preparation_notes: "Bring two portfolio examples and questions about the design team.", created_at: "2026-12-11T14:00:00Z", outcome: null, outcome_recorded_at: null },
     ],
   },
   "demo-5": {
     ...blankActivity,
-    interviews: [{ id: "demo-interview-2", title: "Technical interview", starts_at: "2026-12-18T14:30:00", ends_at: null, location: null, created_at: "2026-12-10T10:00:00Z", outcome: null, outcome_recorded_at: null }],
+    interviews: [{ ...blankInterview, id: "demo-interview-2", title: "Technical interview", starts_at: "2026-12-18T10:30:00Z", ends_at: null, location: null, created_at: "2026-12-10T10:00:00Z", outcome: null, outcome_recorded_at: null }],
   },
 };
