@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ApplicationBoard } from "@/features/board";
 import { ApplicationsPage, type ApplicationActions } from "@/features/applications";
 import { InterviewList, Overview } from "@/features/overview";
 import { SettingsPage } from "@/features/settings";
@@ -146,8 +147,10 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   const section = sections.find(({ id }) => id === sectionId) ?? sections[0];
   const [filters, setFilters] = useState<ApplicationFilters>(defaultFilters);
   const overview = section.id === "overview";
+  const board = section.id === "board";
+  const loadsApplications = overview || board;
   const detail = section.id === "applications" && detailId ? detailId : undefined;
-  const remoteKey = `${detail ?? "overview"}:${loadAttempt}`;
+  const remoteKey = `${detail ?? section.id}:${loadAttempt}`;
   const activeRemote = remote?.key === remoteKey ? remote : undefined;
   const selected = demo ? applications.find(({ id }) => id === detail) : activeRemote?.detail;
   const demoSchedule = demo ? applications.flatMap((application) =>
@@ -162,7 +165,7 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   }
 
   useEffect(() => {
-    if (demo || (!overview && !detail)) return;
+    if (demo || (!loadsApplications && !detail)) return;
     const controller = new AbortController();
     const payload = detail
       ? applicationRequest<Application & ApplicationActivity>("GET", { id: detail, signal: controller.signal })
@@ -176,16 +179,20 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
       });
     });
     return () => controller.abort();
-  }, [demo, overview, detail, remoteKey]);
+  }, [demo, loadsApplications, detail, remoteKey]);
 
   function updateApplication(id: string, changes: Partial<Application>) {
     if (demo) {
       const updated_at = new Date().toISOString();
       setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes, updated_at } : row));
     } else {
-      setRemote((previous) => previous?.detail?.id === id
-        ? { ...previous, detail: { ...previous.detail, ...changes } }
-        : previous);
+      setRemote((previous) => {
+        if (previous?.detail?.id === id)
+          return { ...previous, detail: { ...previous.detail, ...changes } };
+        if (previous?.rows)
+          return { ...previous, rows: previous.rows.map((row) => row.id === id ? { ...row, ...changes } : row) };
+        return previous;
+      });
     }
   }
 
@@ -292,9 +299,9 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
           </div>
 
           {logoutError && <p role="alert" className="mb-4 text-sm text-destructive">Could not sign out. Try again.</p>}
-          {!demo && (overview || detail) && !activeRemote &&
+          {!demo && (loadsApplications || detail) && !activeRemote &&
             <p role="status" className="text-sm text-muted-foreground">Loading applications…</p>}
-          {!demo && (overview || detail) && activeRemote?.error === "unavailable" &&
+          {!demo && (loadsApplications || detail) && activeRemote?.error === "unavailable" &&
             <div className="flex flex-wrap items-center gap-3">
               <p role="alert" className="text-sm text-destructive">Could not load your applications.</p>
               <Button variant="secondary" size="small" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</Button>
@@ -316,9 +323,8 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
               <Button variant="secondary" asChild><a href={`${base}/applications`}>Back to applications</a></Button>
             </div>
           )}
-          {section.id === "board" && (
-            <EmptyState title="No stages yet" description="The application board is still a preview." />
-          )}
+          {board && (demo || activeRemote?.rows) &&
+            <ApplicationBoard applications={demo ? applications : activeRemote?.rows ?? []} actions={actions} base={base} />}
           {section.id === "interviews" && (
             <section aria-label="Interview schedule" className="max-w-xl">
               <InterviewList base={base} demoSchedule={demoSchedule} />
