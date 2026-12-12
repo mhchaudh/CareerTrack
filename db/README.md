@@ -85,7 +85,7 @@ For TLS errors, see [Neon's connection guide](https://neon.com/docs/connect/conn
 
 Pass a trusted server-side user ID to the repository. It sets the row-level security context for that transaction. Interviews, notes, and status history follow the application's ownership. A database trigger writes history in the same transaction as the application change. Saving the same status adds no entry. The app role can read history. The timeline uses the application creation time, status transition times, interview scheduling time, and recorded outcome time. For future analytics, these timestamps keep transitions and recorded outcomes separate from the application date and the scheduled interview time. Interview times are stored as PostgreSQL `timestamptz` values and shown in the browser’s local time zone. A status timestamp records when the change was saved in CareerTrack. It does not establish the exact time an employer responded. Company details live on the application record.
 
-The seed adds fictional users, applications, interviews, and notes without creating credentials or sessions. Run the tests against a disposable development database after migrating and seeding it. The tests write their own sample records too.
+The seed adds fictional users, applications, interviews, and notes without creating credentials or sessions. The commands below require local test files in `backend/tests/`. Run them against a disposable database after migrating and seeding it. The tests write their own sample records too.
 
 ```sh
 docker build --target backend-build --build-arg BUILD_TESTING=ON -t careertrack-db-test .
