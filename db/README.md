@@ -63,7 +63,7 @@ curl -fsS http://localhost:3000/api/ready
 
 ## Sign-in settings
 
-If you already have a database, run `./db/migrate.sh` and rerun `db/runtime-grants.sql` to apply new migrations and update the app role. Migration `006_application_management` adds the application fields and maps the old Closed status to Withdrawn, including existing history. Migration `007_application_details` adds job descriptions, contact and document references, and note edit timestamps. Migration `008_application_documents` adds optional private PostgreSQL attachments for the résumé and cover letter. Each file can be a PDF, DOC, or DOCX up to 2 MB. Run the grants script again after applying the migrations.
+If you already have a database, run `./db/migrate.sh` and rerun `db/runtime-grants.sql` to apply new migrations and update the app role. Migration `006_application_management` adds the application fields and maps the old Closed status to Withdrawn, including existing history. Migration `007_application_details` adds job descriptions, contact and document references, and note edit timestamps. Migration `008_application_documents` adds optional private PostgreSQL attachments for the résumé and cover letter. Each file can be a PDF, DOC, or DOCX up to 2 MB. Migration `009_application_search` adds application update tracking and indexes for date, recent activity, and follow-up queries. Existing applications use their creation date for last-updated sorting until they change. Run the grants script again after applying the migrations.
 
 Set `CAREERTRACK_ORIGIN` to the exact address in your browser, without a trailing slash. Use the Vite origin if you access the UI through Vite, and the HTTPS origin on Render. Set `CAREERTRACK_ENV=development` for local HTTP only.
 

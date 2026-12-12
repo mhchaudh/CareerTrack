@@ -27,6 +27,21 @@ struct NewApplication
     std::optional<std::string> notes;
 };
 
+enum class ApplicationOrder { Newest, Oldest, Company, JobTitle, LastUpdated };
+
+struct ApplicationQuery
+{
+    std::optional<std::string> search;
+    std::optional<std::string> status;
+    std::optional<std::string> employmentType;
+    std::optional<std::string> appliedFrom;
+    std::optional<std::string> appliedTo;
+    std::optional<std::string> source;
+    std::optional<std::string> followUp;
+    std::optional<std::string> asOf;
+    ApplicationOrder order = ApplicationOrder::Newest;
+};
+
 struct ApplicationDetails
 {
     std::optional<std::string> jobDescription;
@@ -50,7 +65,7 @@ class Repository
 
     drogon::Task<drogon::orm::Result> findUser(std::string userId) const;
     drogon::Task<drogon::orm::Result> listSessions(std::string userId) const;
-    drogon::Task<drogon::orm::Result> listApplications(std::string userId) const;
+    drogon::Task<drogon::orm::Result> listApplications(std::string userId, ApplicationQuery query = {}) const;
     drogon::Task<drogon::orm::Result> findApplication(std::string userId, std::string applicationId) const;
     drogon::Task<bool> updateApplication(std::string userId, std::string applicationId, NewApplication application) const;
     drogon::Task<bool> deleteApplication(std::string userId, std::string applicationId) const;

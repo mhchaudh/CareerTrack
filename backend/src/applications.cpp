@@ -20,6 +20,9 @@ namespace
 {
 using namespace drogon;
 
+constexpr std::array statuses{"saved", "applied", "screening", "interview", "offer", "rejected", "withdrawn"};
+constexpr std::array employmentTypes{"full-time", "part-time", "contract", "temporary", "internship", "other"};
+
 constexpr std::array fields{
     "company_name", "role_title", "location", "employment_type", "job_url",
     "applied_on", "deadline", "salary_min", "salary_max", "currency",
@@ -85,9 +88,42 @@ std::optional<std::string> readSalary(const Json::Value& body, const char* field
     return amount;
 }
 
+ApplicationQuery readApplicationQuery(const HttpRequestPtr& request)
+{
+    Json::Value parameters;
+    for (const auto key : {"q", "status", "employment_type", "applied_from", "applied_to",
+                            "source", "follow_up", "as_of", "sort"})
+        parameters[key] = request->getParameter(key);
+
+    ApplicationQuery query;
+    query.search = readText(parameters, "q", 200);
+    query.status = readText(parameters, "status", 12);
+    if (query.status && std::ranges::find(statuses, *query.status) == statuses.end())
+        throw std::invalid_argument("Choose a valid application status.");
+    query.employmentType = readText(parameters, "employment_type", 20);
+    if (query.employmentType && std::ranges::find(employmentTypes, *query.employmentType) == employmentTypes.end())
+        throw std::invalid_argument("Choose a valid employment type.");
+    query.appliedFrom = readDate(parameters, "applied_from");
+    query.appliedTo = readDate(parameters, "applied_to");
+    if (query.appliedFrom && query.appliedTo && *query.appliedFrom > *query.appliedTo)
+        throw std::invalid_argument("The application date range is reversed.");
+    query.source = readText(parameters, "source", 200);
+    query.followUp = readText(parameters, "follow_up", 12);
+    constexpr std::array followUpStatuses{"none", "overdue", "today", "upcoming"};
+    if (query.followUp && std::ranges::find(followUpStatuses, *query.followUp) == followUpStatuses.end())
+        throw std::invalid_argument("Choose a valid follow-up status.");
+    query.asOf = readDate(parameters, "as_of");
+    const auto sort = readText(parameters, "sort", 16).value_or("newest");
+    if (sort == "oldest") query.order = ApplicationOrder::Oldest;
+    else if (sort == "company") query.order = ApplicationOrder::Company;
+    else if (sort == "job-title") query.order = ApplicationOrder::JobTitle;
+    else if (sort == "last-updated") query.order = ApplicationOrder::LastUpdated;
+    else if (sort != "newest") throw std::invalid_argument("Choose a supported application sort.");
+    return query;
+}
+
 std::string readStatus(const Json::Value& body)
 {
-    constexpr std::array statuses{"saved", "applied", "screening", "interview", "offer", "rejected", "withdrawn"};
     const auto status = readText(body, "status", 12).value_or("");
     if (std::ranges::find(statuses, status) == statuses.end())
         throw std::invalid_argument("Choose an application status.");
@@ -135,7 +171,6 @@ NewInterview readInterview(const Json::Value& body)
 
 NewApplication readApplication(const Json::Value& body)
 {
-    constexpr std::array employmentTypes{"full-time", "part-time", "contract", "temporary", "internship", "other"};
     static const std::regex currencyPattern("[A-Z]{3}");
     static const std::regex urlPattern(R"(https?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?([/?#][^[:space:]\\]*)?)",
         std::regex::icase);
@@ -357,12 +392,13 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
         {
             if (id.empty())
             {
-                const auto rows = co_await repository.listApplications(user->id);
+                const auto rows = co_await repository.listApplications(user->id, readApplicationQuery(request));
                 Json::Value body(Json::arrayValue);
                 for (const auto& row : rows)
                 {
                     auto application = serialize(row, fields);
                     application["created_at"] = row["created_at"].as<std::string>();
+                    application["updated_at"] = row["updated_at"].as<std::string>();
                     body.append(std::move(application));
                 }
                 co_return response(k200OK, body);
@@ -372,6 +408,8 @@ Task<HttpResponsePtr> handle(const orm::DbClientPtr& database, const std::string
                 co_return notFound();
             auto application = serializeDetails(rows[0]);
             application["created_at"] = rows[0]["created_at"].as<std::string>();
+            application["updated_at"] = rows[0]["updated_at"].isNull() ? application["created_at"]
+                : Json::Value(rows[0]["updated_at"].as<std::string>());
             co_return response(k200OK, application);
         }
         if (method == Delete)

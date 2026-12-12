@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import unittest
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
 
@@ -221,6 +221,58 @@ class ApplicationApiTest(unittest.TestCase):
         finally:
             self.request("DELETE", app_path, 204, cookie=owner)
         document("GET", "cover-letter", 404, owner)
+
+
+    def test_application_search_filters_and_sorts_are_scoped(self):
+        owner, other = self.register(), self.register()
+        collection = "/api/applications"
+        base = {
+            "company_name": "Zulu & Co", "role_title": "Analyst", "status": "applied",
+            "location": "Dubai", "employment_type": "full-time", "applied_on": "2026-12-01",
+            "source": "Referral", "follow_up_on": "2026-12-09",
+        }
+
+        def create(data, cookie=owner):
+            row, _ = self.request("POST", collection, 201, cookie=cookie, data=data)
+            return row["id"]
+
+        def matches(cookie=owner, **filters):
+            rows, _ = self.request("GET", f"{collection}?{urlencode(filters)}", 200, cookie=cookie)
+            return [row["id"] for row in rows]
+
+        older = create(base)
+        newer = create({**base, "company_name": "Alpha", "role_title": "Engineer",
+                        "status": "screening", "location": "Abu Dhabi", "employment_type": "contract",
+                        "source": "Company site", "applied_on": "2026-12-10", "follow_up_on": "2026-12-12"})
+        undated = create({**base, "company_name": "Beta", "role_title": "Designer",
+                          "status": "saved", "applied_on": None, "follow_up_on": None})
+        foreign = create(base, other)
+        try:
+            for term in ["zulu &", "ANALYST", "dubai"]:
+                self.assertIn(older, matches(q=term))
+                self.assertNotIn(foreign, matches(q=term))
+            self.assertEqual(matches(q="%", status="applied"), [])
+            self.assertEqual(matches(q="abu", status="screening", employment_type="contract",
+                                     applied_from="2026-12-10", applied_to="2026-12-10",
+                                     source="company SITE", follow_up="today", as_of="2026-12-12"), [newer])
+            self.assertEqual(matches(applied_from="2026-12-01", applied_to="2026-12-05"), [older])
+            self.assertEqual(matches(follow_up="none"), [undated])
+            self.assertEqual(matches(follow_up="overdue", as_of="2026-12-12"), [older])
+            self.assertEqual(matches(follow_up="upcoming", as_of="2026-12-09"), [newer])
+            self.assertEqual(matches(status="applied", sort="oldest"), [older])
+            self.assertEqual(matches(applied_to="2026-12-11", sort="oldest"), [older, newer])
+            self.assertEqual(matches(applied_to="2026-12-11", sort="newest"), [newer, older])
+            self.assertEqual(matches(sort="company"), [newer, undated, older])
+            self.assertEqual(matches(sort="job-title"), [older, undated, newer])
+            self.request("POST", f"{collection}/{older}/notes", 201, cookie=owner, data={"body": "New note"})
+            self.assertEqual(matches(sort="last-updated")[0], older)
+            self.assertEqual(matches(other, q="dubai"), [foreign])
+            self.request("GET", collection + "?sort=unknown", 400, cookie=owner)
+            self.request("GET", collection + "?applied_from=2026-12-10&applied_to=2026-12-01", 400, cookie=owner)
+        finally:
+            for record in (older, newer, undated):
+                self.request("DELETE", f"{collection}/{record}", 204, cookie=owner)
+            self.request("DELETE", f"{collection}/{foreign}", 204, cookie=other)
 
 
 if __name__ == "__main__":

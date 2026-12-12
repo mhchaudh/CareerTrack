@@ -19,7 +19,7 @@ import { InterviewList, Overview } from "@/features/overview";
 import { SettingsPage } from "@/features/settings";
 import { ApplicationDetailPage } from "@/features/application-detail";
 import { demoApplications, demoActivities } from "@/features/sample-data";
-import { applicationRequest, blankActivity, type Application, type ApplicationActivity } from "@/features/application-data";
+import { applicationRequest, ApplicationRequestError, blankActivity, defaultFilters, type Application, type ApplicationActivity, type ApplicationFilters } from "@/features/application-data";
 import { AuthPage } from "@/features/auth";
 import { authRequest, useSession } from "@/lib/session";
 import { useApiHealth, type ApiHealth } from "@/lib/api-health";
@@ -137,12 +137,19 @@ function MobileNavigation({ section, health, base }: { section: Section; health:
 function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
   const base = demo ? "#/demo" : "#";
   const [applications, setApplications] = useState<Application[]>(demo ? demoApplications : []);
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(demo ? "ready" : "loading");
+  const [remote, setRemote] = useState<{
+    key: string; rows?: Application[]; detail?: Application & ApplicationActivity; error?: "missing" | "unavailable";
+  }>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [activities, setActivities] = useState(demoActivities);
   const [, sectionId, detailId] = hash.slice(base.length).split("/");
   const section = sections.find(({ id }) => id === sectionId) ?? sections[0];
-  const selected = detailId && applications.find(({ id }) => id === detailId);
+  const [filters, setFilters] = useState<ApplicationFilters>(defaultFilters);
+  const overview = section.id === "overview";
+  const detail = section.id === "applications" && detailId ? detailId : undefined;
+  const remoteKey = `${detail ?? "overview"}:${loadAttempt}`;
+  const activeRemote = remote?.key === remoteKey ? remote : undefined;
+  const selected = demo ? applications.find(({ id }) => id === detail) : activeRemote?.detail;
   const demoSchedule = demo ? applications.flatMap((application) =>
     (activities[application.id]?.interviews ?? []).map((interview) => ({
       ...interview, application_id: application.id, company_name: application.company_name,
@@ -151,38 +158,58 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
 
   function updateDemoActivity(id: string, update: (current: ApplicationActivity) => ApplicationActivity) {
     setActivities((current) => ({ ...current, [id]: update(current[id] ?? blankActivity) }));
+    updateApplication(id, {});
   }
 
   useEffect(() => {
-    if (demo) return;
+    if (demo || (!overview && !detail)) return;
     const controller = new AbortController();
-    applicationRequest<Application[]>("GET", { signal: controller.signal }).then((rows) => {
-      if (controller.signal.aborted) return;
-      setApplications(rows);
-      setLoadState("ready");
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoadState("error");
+    const payload = detail
+      ? applicationRequest<Application & ApplicationActivity>("GET", { id: detail, signal: controller.signal })
+        .then((detail) => ({ detail }))
+      : applicationRequest<Application[]>("GET", { signal: controller.signal }).then((rows) => ({ rows }));
+    payload.then((result) => {
+      if (!controller.signal.aborted) setRemote({ key: remoteKey, ...result });
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setRemote({
+        key: remoteKey, error: error instanceof ApplicationRequestError && error.status === 404 ? "missing" : "unavailable",
+      });
     });
     return () => controller.abort();
-  }, [demo, loadAttempt]);
+  }, [demo, overview, detail, remoteKey]);
+
+  function updateApplication(id: string, changes: Partial<Application>) {
+    if (demo) {
+      const updated_at = new Date().toISOString();
+      setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes, updated_at } : row));
+    } else {
+      setRemote((previous) => previous?.detail?.id === id
+        ? { ...previous, detail: { ...previous.detail, ...changes } }
+        : previous);
+    }
+  }
 
   const actions: ApplicationActions = {
     async save(input, id) {
       if (id) {
         if (!demo) await applicationRequest<void>("PUT", { id, input });
-        setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...input } : row));
+        updateApplication(id, input);
         return;
       }
-      const created = demo ? { id: crypto.randomUUID() } : await applicationRequest<{ id: string }>("POST", { input });
-      setApplications((rows) => [{ ...input, id: created.id, created_at: new Date().toISOString() }, ...rows]);
+      if (!demo) {
+        await applicationRequest<{ id: string }>("POST", { input });
+        return;
+      }
+      const created = { ...input, id: crypto.randomUUID(), created_at: new Date().toISOString() };
+      setApplications((rows) => [created, ...rows]);
     },
     async patch(id, resource, changes) {
       if (!demo) await applicationRequest<void>("PUT", { id, resource, input: changes });
-      setApplications((rows) => rows.map((row) => row.id === id ? { ...row, ...changes } : row));
+      updateApplication(id, changes);
     },
     async remove(id) {
       if (!demo) await applicationRequest<void>("DELETE", { id });
-      setApplications((rows) => rows.filter((row) => row.id !== id));
+      else setApplications((rows) => rows.filter((row) => row.id !== id));
     },
   };
   const [logoutError, setLogoutError] = useState(false);
@@ -265,28 +292,29 @@ function Workspace({ hash, demo = false }: { hash: string; demo?: boolean }) {
           </div>
 
           {logoutError && <p role="alert" className="mb-4 text-sm text-destructive">Could not sign out. Try again.</p>}
-          {(section.id === "overview" || section.id === "applications") && loadState === "loading" &&
+          {!demo && (overview || detail) && !activeRemote &&
             <p role="status" className="text-sm text-muted-foreground">Loading applications…</p>}
-          {(section.id === "overview" || section.id === "applications") && loadState === "error" &&
+          {!demo && (overview || detail) && activeRemote?.error === "unavailable" &&
             <div className="flex flex-wrap items-center gap-3">
               <p role="alert" className="text-sm text-destructive">Could not load your applications.</p>
-              <Button variant="secondary" size="small" onClick={() => {
-                setLoadState("loading");
-                setLoadAttempt((attempt) => attempt + 1);
-              }}>Retry</Button>
+              <Button variant="secondary" size="small" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</Button>
             </div>}
-          {loadState === "ready" && section.id === "overview" &&
-            <Overview base={base} applications={applications} demoSchedule={demoSchedule} />}
-          {loadState === "ready" && section.id === "applications" && (
-            detailId ? (selected ?
-              <ApplicationDetailPage key={selected.id} application={selected} base={base} actions={actions}
-                demoActivity={demo ? activities[selected.id] ?? blankActivity : undefined}
-                updateDemoActivity={updateDemoActivity} /> :
-              <div className="space-y-4">
-                <EmptyState title="Application not found" description="It may have been deleted or belong to another account." />
-                <Button variant="secondary" asChild><a href={`${base}/applications`}>Back to applications</a></Button>
-              </div>) :
-              <ApplicationsPage applications={applications} actions={actions} base={base} />
+          {overview && (demo || activeRemote?.rows) &&
+            <Overview base={base} applications={demo ? applications : activeRemote?.rows ?? []} demoSchedule={demoSchedule} />}
+          {section.id === "applications" && !detail &&
+            <ApplicationsPage demoRows={demo ? applications : undefined} actions={actions} base={base}
+              filters={filters} onFiltersChange={setFilters} />}
+          {detail && selected && (
+            <ApplicationDetailPage key={selected.id} application={selected} base={base} actions={actions}
+              initialActivity={activeRemote?.detail ?? blankActivity}
+              demoActivity={demo ? activities[selected.id] ?? blankActivity : undefined}
+              updateDemoActivity={updateDemoActivity} />
+          )}
+          {detail && ((demo && !selected) || activeRemote?.error === "missing") && (
+            <div className="space-y-4">
+              <EmptyState title="Application not found" description="It may have been deleted or belong to another account." />
+              <Button variant="secondary" asChild><a href={`${base}/applications`}>Back to applications</a></Button>
+            </div>
           )}
           {section.id === "board" && (
             <EmptyState title="No stages yet" description="The application board is still a preview." />

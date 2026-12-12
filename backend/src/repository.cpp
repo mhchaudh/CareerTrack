@@ -91,15 +91,48 @@ drogon::Task<drogon::orm::Result> Repository::listSessions(std::string userId) c
         userId);
 }
 
-drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userId) const
+drogon::Task<drogon::orm::Result> Repository::listApplications(std::string userId, ApplicationQuery query) const
 {
-    auto transaction = co_await transactionFor(userId);
-    co_return co_await transaction->execSqlCoro(
-        R"(SELECT id, company_name, company_website, role_title, job_url, status, applied_on, created_at,
+    std::string sql = R"(SELECT id, company_name, company_website, role_title, job_url, status,
+                  applied_on, created_at, COALESCE(updated_at, created_at) AS updated_at,
                   location, employment_type, deadline, salary_min, salary_max, currency, source, follow_up_on, notes
            FROM careertrack.job_applications WHERE user_id = $1::uuid
-           ORDER BY created_at DESC, id)",
-        userId);
+             AND ($2::text IS NULL OR strpos(lower(concat_ws(' ', company_name, role_title, location)), lower($2)) > 0)
+             AND ($3::careertrack.application_status IS NULL OR status = $3)
+             AND ($4::text IS NULL OR employment_type = $4)
+             AND ($5::date IS NULL OR applied_on >= $5)
+             AND ($6::date IS NULL OR applied_on <= $6)
+             AND ($7::text IS NULL OR lower(source) = lower($7))
+             AND CASE $8::text
+                   WHEN 'none' THEN follow_up_on IS NULL
+                   WHEN 'overdue' THEN follow_up_on < COALESCE($9::date, CURRENT_DATE)
+                   WHEN 'today' THEN follow_up_on = COALESCE($9::date, CURRENT_DATE)
+                   WHEN 'upcoming' THEN follow_up_on > COALESCE($9::date, CURRENT_DATE)
+                   ELSE true
+                 END
+           ORDER BY )";
+    // Only these fixed expressions can become part of the SQL statement.
+    switch (query.order)
+    {
+        case ApplicationOrder::Newest:
+            sql += "COALESCE(applied_on, (created_at AT TIME ZONE 'UTC')::date) DESC, created_at DESC, id DESC";
+            break;
+        case ApplicationOrder::Oldest:
+            sql += "COALESCE(applied_on, (created_at AT TIME ZONE 'UTC')::date), created_at, id";
+            break;
+        case ApplicationOrder::Company:
+            sql += "lower(company_name), id";
+            break;
+        case ApplicationOrder::JobTitle:
+            sql += "lower(role_title), id";
+            break;
+        case ApplicationOrder::LastUpdated:
+            sql += "COALESCE(updated_at, created_at) DESC, id";
+            break;
+    }
+    auto transaction = co_await transactionFor(userId);
+    co_return co_await transaction->execSqlCoro(sql, userId, query.search, query.status, query.employmentType,
+        query.appliedFrom, query.appliedTo, query.source, query.followUp, query.asOf);
 }
 
 drogon::Task<drogon::orm::Result> Repository::findApplication(

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -127,35 +127,23 @@ function InterviewDialog({ save }: { save: (input: InterviewInput) => Promise<vo
   );
 }
 
-export function ApplicationDetailPage({ application, base, actions, demoActivity, updateDemoActivity }: {
+export function ApplicationDetailPage({ application, base, actions, initialActivity, demoActivity, updateDemoActivity }: {
   application: Application;
   base: string;
   actions: ApplicationActions;
+  initialActivity: ApplicationActivity;
   demoActivity?: ApplicationActivity;
   updateDemoActivity: (id: string, update: (current: ApplicationActivity) => ApplicationActivity) => void;
 }) {
   const { id, company_name, role_title } = application;
   const demo = demoActivity !== undefined;
-  const [liveActivity, setLiveActivity] = useState<ApplicationActivity | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [liveActivity, setLiveActivity] = useState(initialActivity);
   const [editing, setEditing] = useState(false);
   const activity = demoActivity ?? liveActivity;
 
-  useEffect(() => {
-    if (demo) return;
-    const controller = new AbortController();
-    applicationRequest<ApplicationActivity>("GET", { id, signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) setLiveActivity(result);
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoadError(true);
-    });
-    return () => controller.abort();
-  }, [demo, id, attempt]);
-
   function updateActivity(update: (current: ApplicationActivity) => ApplicationActivity) {
     if (demo) updateDemoActivity(id, update);
-    else setLiveActivity((current) => current && update(current));
+    else setLiveActivity(update);
   }
 
   async function saveDetails(form: FormData) {
@@ -262,7 +250,7 @@ export function ApplicationDetailPage({ application, base, actions, demoActivity
             <label className="block text-sm">Follow-up date<Input className="mt-1" name="follow_up_on" type="date"
               min="0001-01-01" max="9999-12-31" defaultValue={application.follow_up_on ?? ""} /></label>
           </ActionDialog>
-          {activity && <InterviewDialog save={scheduleInterview} />}
+          <InterviewDialog save={scheduleInterview} />
         </div>
       </header>
 
@@ -282,7 +270,6 @@ export function ApplicationDetailPage({ application, base, actions, demoActivity
             </dl>
           </section>
 
-          {activity && <>
             <section aria-labelledby="job-description">
               <h3 id="job-description" className="mb-3 font-display text-xl">Job description</h3>
               <p className="break-words whitespace-pre-wrap text-sm leading-relaxed">
@@ -320,17 +307,9 @@ export function ApplicationDetailPage({ application, base, actions, demoActivity
                 </ul>
               ) : <p className="py-3 text-sm text-muted-foreground">No timestamped notes yet.</p>}
             </section>
-          </>}
-          {!activity && (loadError ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="alert" className="text-sm text-destructive">Could not load application activity.</p>
-              <Button variant="secondary" size="small" onClick={() => { setLoadError(false); setAttempt((value) => value + 1); }}>Retry</Button>
-            </div>
-          ) : <p role="status" className="text-sm text-muted-foreground">Loading application activity…</p>)}
         </div>
 
         <aside className="min-w-0 space-y-6 border-t border-border pt-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6">
-          {activity && <>
             <section aria-labelledby="contact-materials">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
                 <h3 id="contact-materials" className="font-display text-xl">Contact</h3>
@@ -411,7 +390,6 @@ export function ApplicationDetailPage({ application, base, actions, demoActivity
                 </ul>
               ) : <p className="mt-3 text-sm text-muted-foreground">No interviews scheduled.</p>}
             </section>
-          </>}
           <div className="border-t border-border pt-3">
             <ActionDialog label="Delete application" title="Delete application?"
               description={`This removes the ${role_title} application at ${company_name} and its notes and interviews.`}

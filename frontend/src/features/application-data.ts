@@ -27,7 +27,7 @@ export type ApplicationInput = {
   notes: string | null;
 };
 
-export type Application = ApplicationInput & { id: string; created_at: string };
+export type Application = ApplicationInput & { id: string; created_at: string; updated_at?: string };
 
 export const blankApplication: ApplicationInput = {
   company_name: "", role_title: "", status: "saved", location: null,
@@ -77,6 +77,12 @@ export function applicationHref(base: string, id: string) {
   return `${base}/applications/${encodeURIComponent(id)}`;
 }
 
+export class ApplicationRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function careertrackRequest<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE", {
   input, signal,
 }: { input?: object; signal?: AbortSignal } = {}): Promise<T> {
@@ -89,7 +95,7 @@ export async function careertrackRequest<T>(path: string, method: "GET" | "POST"
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? "Could not reach your applications. Try again.");
+    throw new ApplicationRequestError(body?.error ?? "Could not reach your applications. Try again.", response.status);
   }
   return response.status === 204 ? undefined as T : response.json();
 }
@@ -120,4 +126,56 @@ export async function uploadDocument(id: string, kind: DocumentKind, file: File)
     throw new Error(body?.error ?? "Could not upload the document. Try again.");
   }
   return response.json();
+}
+
+export const sortLabels = {
+  newest: "Newest application", oldest: "Oldest application", company: "Company name",
+  "job-title": "Job title", "last-updated": "Last updated",
+} as const;
+
+export const followUpLabels = {
+  none: "No follow-up", overdue: "Overdue", today: "Due today", upcoming: "Upcoming",
+} as const;
+
+export const defaultFilters = {
+  q: "", status: "", employment_type: "", applied_from: "", applied_to: "", source: "", follow_up: "",
+  sort: "newest",
+} satisfies Record<string, string>;
+
+export type ApplicationFilters = typeof defaultFilters;
+
+export function localDate() {
+  const now = new Date();
+  const parts = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  return parts.map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+export function demoMatches(applications: Application[], filters: ApplicationFilters, today: string) {
+  const query = filters.q.trim().toLowerCase();
+  const source = filters.source.trim().toLowerCase();
+  const matches = applications.filter((row) => {
+    const followUp = row.follow_up_on;
+    return (!query || `${row.company_name} ${row.role_title} ${row.location ?? ""}`.toLowerCase().includes(query)) &&
+      (!filters.status || row.status === filters.status) &&
+      (!filters.employment_type || row.employment_type === filters.employment_type) &&
+      (!filters.applied_from || (row.applied_on && row.applied_on >= filters.applied_from)) &&
+      (!filters.applied_to || (row.applied_on && row.applied_on <= filters.applied_to)) &&
+      (!source || row.source?.toLowerCase() === source) &&
+      (!filters.follow_up || (filters.follow_up === "none" && !followUp) ||
+        (followUp && ((filters.follow_up === "overdue" && followUp < today) ||
+          (filters.follow_up === "today" && followUp === today) ||
+          (filters.follow_up === "upcoming" && followUp > today))));
+  });
+  return matches.sort((left, right) => {
+    const leftDate = left.applied_on ?? left.created_at.slice(0, 10);
+    const rightDate = right.applied_on ?? right.created_at.slice(0, 10);
+    switch (filters.sort) {
+      case "oldest": return leftDate.localeCompare(rightDate) || left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id);
+      case "company": return left.company_name.localeCompare(right.company_name) || left.id.localeCompare(right.id);
+      case "job-title": return left.role_title.localeCompare(right.role_title) || left.id.localeCompare(right.id);
+      case "last-updated": return Date.parse(right.updated_at ?? right.created_at) -
+        Date.parse(left.updated_at ?? left.created_at) || left.id.localeCompare(right.id);
+      default: return rightDate.localeCompare(leftDate) || right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id);
+    }
+  });
 }
