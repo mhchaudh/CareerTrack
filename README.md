@@ -1,40 +1,43 @@
 <h1 align="center"><img src="readme-assets/title.svg" alt="CareerTrack" width="100%"></h1>
 
 <p align="center">
-  <a href="https://careertrack-83q8.onrender.com/">Live site</a> &nbsp;·&nbsp;
-  <a href="https://careertrack-83q8.onrender.com/#/demo/board">Demo</a> &nbsp;·&nbsp;
-  <a href="#setup">Setup</a> &nbsp;·&nbsp;
+  <a href="https://careertrack-83q8.onrender.com/">Live site</a> ·
+  <a href="https://careertrack-83q8.onrender.com/#/demo/board">Demo</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#setup">Setup</a> ·
   <a href="#checks">Checks</a>
 </p>
 
-**CareerTrack** is a job application tracker with a React frontend, a C++20 REST API and a PostgreSQL database. Each application has a timeline that keeps the original submission, status changes, interviews and follow-ups together.
+<p align="center">
+  <code>C++20</code> <code>Drogon</code> <code>React</code> <code>TypeScript</code> <code>PostgreSQL</code> <code>Recharts</code> <code>Docker</code> <code>Render</code>
+</p>
 
-## Features
+**CareerTrack** keeps a record of a job search from the first saved posting to the final decision. Each application has a timeline of status changes, interviews and follow-ups, alongside the original posting and the documents sent with it.
+
+## <img src="readme-assets/section-01.svg" width="42" alt="" align="absmiddle">Features
 
 | Workspace | Function |
 | --- | --- |
-| Overview | Upcoming interviews, overdue follow-ups, weekly submissions and recent activity |
-| Applications | Searchable records with contact details, job descriptions, notes, résumés and cover letters |
-| Board | Drag-and-drop stages from saved jobs through interviews, offers and rejections |
-| Interviews | Scheduling, preparation notes, interviewers and outcomes |
-| Analytics | Response times, interview conversion, offer rates and submission trends |
+| **Overview** | Upcoming interviews, overdue follow-ups, weekly submissions and recent activity |
+| **Applications** | Searchable records with contact details, job descriptions, notes, résumés and cover letters |
+| **Board** | Drag-and-drop stages from saved jobs through interviews, offers and rejections |
+| **Interviews** | Scheduling, preparation notes, interviewers and outcomes |
+| **Analytics** | Response times, interview conversion, offer rates and submission trends |
 
-<details>
-<summary><strong>Board screenshot</strong> · Sample applications in guest mode</summary>
+> **Guest demo** &nbsp; Changes to sample applications reset on refresh. Saving records and viewing analytics require an account.
 
-[![CareerTrack with job applications arranged by hiring stage](readme-assets/board.webp)](https://careertrack-83q8.onrender.com/#/demo/board)
+## <img src="readme-assets/section-02.svg" width="42" alt="" align="absmiddle">Architecture
 
-The [guest demo](https://careertrack-83q8.onrender.com/#/demo/board) keeps sample records in memory. Refreshing resets changes. Persistent storage and analytics require an account.
+**React client**<br>
+Vite serves the [TypeScript frontend](frontend/src) during development. The board uses dnd-kit for dragging cards, and Recharts draws the analytics views.
 
-</details>
+**C++ REST API**<br>
+[Drogon handlers](backend/src/applications.cpp) use C++20 coroutines for database operations. [Authentication](backend/src/auth.cpp) uses Argon2id password hashing and server-side sessions.
 
-## Architecture
+**PostgreSQL**<br>
+The database uses [row-level security](db/migrations/004_ownership.sql) to isolate each account’s records. The [container entrypoint](db/start-container.sh) runs migrations with a separate schema owner before starting the service with a restricted login.
 
-- **Frontend.** [React and TypeScript](frontend/src) run on Vite. The board uses dnd-kit for dragging cards, and Recharts draws the analytics views.
-- **API.** [Drogon handlers](backend/src/applications.cpp) use C++20 coroutines for database operations. [Authentication](backend/src/auth.cpp) uses Argon2id password hashing and server-side sessions.
-- **Database.** PostgreSQL [row-level security](db/migrations/004_ownership.sql) scopes records to each account. The [container entrypoint](db/start-container.sh) runs migrations with a separate schema owner before starting the service with a restricted login.
-
-## Setup
+## <img src="readme-assets/section-03.svg" width="42" alt="" align="absmiddle">Setup
 
 ### Frontend demo
 
@@ -74,9 +77,16 @@ Open [localhost:3000](http://localhost:3000). The [health endpoint](http://local
 
 </details>
 
-## Checks
+## <img src="readme-assets/section-04.svg" width="42" alt="" align="absmiddle">Checks
 
-Run `npm run typecheck` and `npm run lint` from `frontend/`. For a manual check, move a demo application between stages, open its timeline and verify that the previous and new stages appear.
+From `frontend/`, run the TypeScript and ESLint checks.
+
+```sh
+npm run typecheck
+npm run lint
+```
+
+To check the board, move a demo application between stages, open its timeline and verify that the previous and new stages appear.
 
 ---
 
