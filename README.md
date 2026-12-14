@@ -1,7 +1,7 @@
 <h1 align="center"><img src="readme-assets/title.svg" alt="CareerTrack" width="100%"></h1>
 
 <p align="center">
-  <a href="https://careertrack-83q8.onrender.com/">Live site</a> ·
+  <a href="https://careertrack-83q8.onrender.com/">Live</a> ·
   <a href="https://careertrack-83q8.onrender.com/#/demo/board">Demo</a> ·
   <a href="#features">Features</a> ·
   <a href="#setup">Setup</a> ·
