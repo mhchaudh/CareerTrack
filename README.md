@@ -1,32 +1,43 @@
 # CareerTrack
 
-I built CareerTrack to keep track of where I’ve applied, what stage I’m at, and who I need to follow up with. It has a Kanban board, interview scheduling, application notes and attachments, and an analytics page for tracking responses and outcomes.
+I built CareerTrack to keep track of which résumé I sent to each company, who I spoke to and when to follow up.
 
-You can sign up to save your applications or open the demo to try it without an account. Demo changes reset when you refresh.
+**[Try the board](https://careertrack-83q8.onrender.com/#/demo/board)** &nbsp; · &nbsp; [Open CareerTrack](https://careertrack-83q8.onrender.com/)
 
-## Tech Stack
+[![CareerTrack demo board with job applications grouped by hiring stage](readme-assets/board.webp)](https://careertrack-83q8.onrender.com/#/demo/board)
 
-- React, TypeScript, Vite, and Tailwind CSS
-- dnd-kit for the Kanban board and Recharts for analytics
-- C++20, Drogon, and CMake for the backend
-- PostgreSQL on Neon, with libsodium for password hashing
-- Docker and Render for hosting
+## Try a status change
 
-I used OpenAI Codex to help build and refine the frontend.
+Drag **Paperwell** from **Applied** to **Screening**, then open the card. The timeline records the move. Reschedule the follow-up and you'll see that change there too.
 
-## Run Locally
+Each application keeps its own résumé, cover letter, interview dates and notes. The analytics page shows response rates and how long it takes to hear back. You can try the demo without an account. Refreshing the page resets the sample data.
 
-You’ll need Docker and a PostgreSQL database with a schema owner and a separate app login. Copy [`.env.example`](.env.example) to `.env` and set `DATABASE_MIGRATION_URL` to the owner’s connection string and `DATABASE_URL` to the app login’s connection string. The container runs migrations on startup.
+## How the board saves changes
 
-Set `CAREERTRACK_ENV=development` and `CAREERTRACK_ORIGIN=http://localhost:3000`, then run:
+The [React and TypeScript board](frontend/src/features/board.tsx) handles both drag-and-drop and the status menu on each card. In the demo, changes live in [React state](frontend/src/App.tsx). For signed-in users, the [C++20 API](backend/src/applications.cpp) uses Drogon coroutines to write changes to PostgreSQL. [Row-level security](db/migrations/004_ownership.sql) limits each account to its own applications.
 
-```bash
-docker build -t careertrack .
-docker run --rm --env-file .env -p 3000:3000 careertrack
+## Run locally
+
+You'll need Docker and a PostgreSQL database with two logins. Copy [`.env.example`](.env.example) to `.env` and use direct connection strings to the same database.
+
+- Set `DATABASE_MIGRATION_URL` to the schema owner's connection string.
+- Set `DATABASE_URL` to the restricted application login's connection string.
+
+For local HTTP, change these two settings in `.env`.
+
+```dotenv
+CAREERTRACK_ENV=development
+CAREERTRACK_ORIGIN=http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+For a local PostgreSQL instance without TLS, set `DATABASE_SSLMODE=disable`. Keep the default for Neon.
 
-## Live Site
+```sh
+docker build -t careertrack .
+docker run --rm --env-file .env \
+  -p 3000:3000 careertrack
+```
 
-[careertrack-83q8.onrender.com](https://careertrack-83q8.onrender.com)
+The container [runs migrations](db/start-container.sh) before starting the app. Open [localhost:3000](http://localhost:3000).
+
+I used OpenAI Codex to help build and refine the frontend.
