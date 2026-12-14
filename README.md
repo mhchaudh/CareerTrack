@@ -1,52 +1,31 @@
 # CareerTrack
 
-A job application tracker with a C++ backend.
+I built CareerTrack to keep track of where I've applied, when I need to follow up and how my job search is going.
 
-[Live app / guest demo](https://careertrack-83q8.onrender.com) · `C++20` `Drogon` `React` `PostgreSQL`
+**[Live app](https://careertrack-83q8.onrender.com)** — try the guest demo without creating an account.
 
-I built CareerTrack to keep track of where I've applied, what stage I'm at and who I need to follow up with.
+## Features
 
-| 30 REST API operations | C++20 coroutines | PostgreSQL row-level security |
-| :---: | :---: | :---: |
+- Drag-and-drop Kanban board for application stages.
+- Interview scheduling, notes, attachments and follow-up history.
+- Analytics for application responses and outcomes.
+- Guest mode; demo changes reset on refresh.
 
-## Application workflow
+## Under the hood
 
-- Kanban board for tracking applications by stage.
-- Interview scheduling and follow-up history.
-- Application notes, attachments and activity.
-- Analytics for responses and outcomes.
-- Guest demo without registration; changes reset on refresh.
+CareerTrack has a React frontend and a C++20 backend built with Drogon. The API exposes 30 operations and uses coroutines for asynchronous PostgreSQL transactions. Authentication uses sessions, Argon2id password hashing and CSRF protection. PostgreSQL row-level security restricts access to each user's records.
 
-## Architecture
+| Frontend | Backend | Database |
+| --- | --- | --- |
+| React, TypeScript, Vite, Tailwind CSS, dnd-kit, Recharts | C++20, Drogon, CMake, libsodium | PostgreSQL / Neon |
 
-```text
-React / TypeScript / Vite
-            |
-         REST API
-            |
-     C++20 / Drogon
-            |
-  PostgreSQL (Neon)
-```
-
-The backend uses asynchronous PostgreSQL transactions, session authentication, Argon2id password hashing, CSRF protection and database-level ownership restrictions. Docker packages the frontend and backend, with migrations applied at startup.
-
-## Stack
-
-| Area | Tools |
-| --- | --- |
-| Frontend | React, TypeScript, Vite, Tailwind CSS, dnd-kit, Recharts |
-| Backend | C++20, Drogon, CMake, libsodium |
-| Database | PostgreSQL, Neon |
-| Deployment | Docker, Render |
-
-I used OpenAI Codex to help build and refine the frontend.
+Docker builds and serves the application on Render. Database migrations run on startup.
 
 ## Run locally
 
-You'll need Docker and a PostgreSQL database with a schema owner and separate restricted application login.
+Requires Docker and a PostgreSQL database with separate schema-owner and application roles.
 
-Copy [`.env.example`](.env.example) to `.env` and set:
+Copy [`.env.example`](.env.example) to `.env` and configure:
 
 ```dotenv
 DATABASE_MIGRATION_URL=<schema owner connection string>
@@ -62,6 +41,6 @@ docker run --rm --env-file .env -p 3000:3000 careertrack
 
 Open [localhost:3000](http://localhost:3000).
 
-## Source
+[Backend](backend/) · [Frontend](frontend/) · [Database migrations](db/migrations/)
 
-[backend/](backend/) — API and authentication · [frontend/](frontend/) — application interface · [db/migrations/](db/migrations/) — schema and access policies
+I used OpenAI Codex to help build and refine the frontend.
