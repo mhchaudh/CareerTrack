@@ -1,46 +1,32 @@
 # CareerTrack
 
-I built CareerTrack to keep track of where I've applied, when I need to follow up and how my job search is going.
+I built CareerTrack to keep track of where I’ve applied, what stage I’m at, and who I need to follow up with. It has a Kanban board, interview scheduling, application notes and attachments, and an analytics page for tracking responses and outcomes.
 
-**[Live app](https://careertrack-83q8.onrender.com)** — try the guest demo without creating an account.
+You can sign up to save your applications or open the demo to try it without an account. Demo changes reset when you refresh.
 
-## Features
+## Tech Stack
 
-- Drag-and-drop Kanban board for application stages.
-- Interview scheduling, notes, attachments and follow-up history.
-- Analytics for application responses and outcomes.
-- Guest mode; demo changes reset on refresh.
+- React, TypeScript, Vite, and Tailwind CSS
+- dnd-kit for the Kanban board and Recharts for analytics
+- C++20, Drogon, and CMake for the backend
+- PostgreSQL on Neon, with libsodium for password hashing
+- Docker and Render for hosting
 
-## Under the hood
+I used OpenAI Codex to help build and refine the frontend.
 
-CareerTrack has a React frontend and a C++20 backend built with Drogon. The API exposes 30 operations and uses coroutines for asynchronous PostgreSQL transactions. Authentication uses sessions, Argon2id password hashing and CSRF protection. PostgreSQL row-level security restricts access to each user's records.
+## Run Locally
 
-| Frontend | Backend | Database |
-| --- | --- | --- |
-| React, TypeScript, Vite, Tailwind CSS, dnd-kit, Recharts | C++20, Drogon, CMake, libsodium | PostgreSQL / Neon |
+You’ll need Docker and a PostgreSQL database with a schema owner and a separate app login. Copy [`.env.example`](.env.example) to `.env` and set `DATABASE_MIGRATION_URL` to the owner’s connection string and `DATABASE_URL` to the app login’s connection string. The container runs migrations on startup.
 
-Docker builds and serves the application on Render. Database migrations run on startup.
-
-## Run locally
-
-Requires Docker and a PostgreSQL database with separate schema-owner and application roles.
-
-Copy [`.env.example`](.env.example) to `.env` and configure:
-
-```dotenv
-DATABASE_MIGRATION_URL=<schema owner connection string>
-DATABASE_URL=<application role connection string>
-CAREERTRACK_ENV=development
-CAREERTRACK_ORIGIN=http://localhost:3000
-```
+Set `CAREERTRACK_ENV=development` and `CAREERTRACK_ORIGIN=http://localhost:3000`, then run:
 
 ```bash
 docker build -t careertrack .
 docker run --rm --env-file .env -p 3000:3000 careertrack
 ```
 
-Open [localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-[Backend](backend/) · [Frontend](frontend/) · [Database migrations](db/migrations/)
+## Live Site
 
-I used OpenAI Codex to help build and refine the frontend.
+[careertrack-83q8.onrender.com](https://careertrack-83q8.onrender.com)
