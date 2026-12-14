@@ -1,43 +1,83 @@
-# CareerTrack
+<h1 align="center"><img src="readme-assets/title.svg" alt="CareerTrack" width="100%"></h1>
 
-I built CareerTrack to keep track of which résumé I sent to each company, who I spoke to and when to follow up.
+<p align="center">
+  <a href="https://careertrack-83q8.onrender.com/">Live site</a> &nbsp;·&nbsp;
+  <a href="https://careertrack-83q8.onrender.com/#/demo/board">Demo</a> &nbsp;·&nbsp;
+  <a href="#setup">Setup</a> &nbsp;·&nbsp;
+  <a href="#checks">Checks</a>
+</p>
 
-**[Try the board](https://careertrack-83q8.onrender.com/#/demo/board)** &nbsp; · &nbsp; [Open CareerTrack](https://careertrack-83q8.onrender.com/)
+**CareerTrack** is a job application tracker with a React frontend, a C++20 REST API and a PostgreSQL database. Each application has a timeline that keeps the original submission, status changes, interviews and follow-ups together.
 
-[![CareerTrack demo board with job applications grouped by hiring stage](readme-assets/board.webp)](https://careertrack-83q8.onrender.com/#/demo/board)
+## Features
 
-## Try a status change
+| Workspace | Function |
+| --- | --- |
+| Overview | Upcoming interviews, overdue follow-ups, weekly submissions and recent activity |
+| Applications | Searchable records with contact details, job descriptions, notes, résumés and cover letters |
+| Board | Drag-and-drop stages from saved jobs through interviews, offers and rejections |
+| Interviews | Scheduling, preparation notes, interviewers and outcomes |
+| Analytics | Response times, interview conversion, offer rates and submission trends |
 
-Drag **Paperwell** from **Applied** to **Screening**, then open the card. The timeline records the move. Reschedule the follow-up and you'll see that change there too.
+<details>
+<summary><strong>Board screenshot</strong> · Sample applications in guest mode</summary>
 
-Each application keeps its own résumé, cover letter, interview dates and notes. The analytics page shows response rates and how long it takes to hear back. You can try the demo without an account. Refreshing the page resets the sample data.
+[![CareerTrack with job applications arranged by hiring stage](readme-assets/board.webp)](https://careertrack-83q8.onrender.com/#/demo/board)
 
-## How the board saves changes
+The [guest demo](https://careertrack-83q8.onrender.com/#/demo/board) keeps sample records in memory. Refreshing resets changes. Persistent storage and analytics require an account.
 
-The [React and TypeScript board](frontend/src/features/board.tsx) handles both drag-and-drop and the status menu on each card. In the demo, changes live in [React state](frontend/src/App.tsx). For signed-in users, the [C++20 API](backend/src/applications.cpp) uses Drogon coroutines to write changes to PostgreSQL. [Row-level security](db/migrations/004_ownership.sql) limits each account to its own applications.
+</details>
 
-## Run locally
+## Architecture
 
-You'll need Docker and a PostgreSQL database with two logins. Copy [`.env.example`](.env.example) to `.env` and use direct connection strings to the same database.
+- **Frontend.** [React and TypeScript](frontend/src) run on Vite. The board uses dnd-kit for dragging cards, and Recharts draws the analytics views.
+- **API.** [Drogon handlers](backend/src/applications.cpp) use C++20 coroutines for database operations. [Authentication](backend/src/auth.cpp) uses Argon2id password hashing and server-side sessions.
+- **Database.** PostgreSQL [row-level security](db/migrations/004_ownership.sql) scopes records to each account. The [container entrypoint](db/start-container.sh) runs migrations with a separate schema owner before starting the service with a restricted login.
 
-- Set `DATABASE_MIGRATION_URL` to the schema owner's connection string.
-- Set `DATABASE_URL` to the restricted application login's connection string.
+## Setup
 
-For local HTTP, change these two settings in `.env`.
+### Frontend demo
+
+With Node.js and npm installed, start Vite from the repository root.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Append `#/demo/board` to the URL Vite prints, usually [localhost:5173/#/demo/board](http://localhost:5173/#/demo/board). This route uses [sample data](frontend/src/features/sample-data.ts) and runs without the API.
+
+<details>
+<summary><strong>Full application</strong> · Docker and PostgreSQL</summary>
+
+From the repository root, copy [`.env.example`](.env.example) to `.env`. Create two logins for one PostgreSQL database and use direct connection strings.
+
+- `DATABASE_MIGRATION_URL` uses the schema owner.
+- `DATABASE_URL` uses the restricted application login.
+
+For local HTTP set the following values.
 
 ```dotenv
 CAREERTRACK_ENV=development
 CAREERTRACK_ORIGIN=http://localhost:3000
 ```
 
-For a local PostgreSQL instance without TLS, set `DATABASE_SSLMODE=disable`. Keep the default for Neon.
+Keep TLS verification enabled for Neon. Only set `DATABASE_SSLMODE=disable` for a local database without TLS.
 
 ```sh
 docker build -t careertrack .
-docker run --rm --env-file .env \
-  -p 3000:3000 careertrack
+docker run --rm --env-file .env -p 3000:3000 careertrack
 ```
 
-The container [runs migrations](db/start-container.sh) before starting the app. Open [localhost:3000](http://localhost:3000).
+Open [localhost:3000](http://localhost:3000). The [health endpoint](http://localhost:3000/api/health) returns `{"status":"ok"}` when the server is running.
 
-I used OpenAI Codex to help build and refine the frontend.
+</details>
+
+## Checks
+
+Run `npm run typecheck` and `npm run lint` from `frontend/`. For a manual check, move a demo application between stages, open its timeline and verify that the previous and new stages appear.
+
+---
+
+<sub>I used OpenAI Codex to help build and refine the frontend.</sub>
